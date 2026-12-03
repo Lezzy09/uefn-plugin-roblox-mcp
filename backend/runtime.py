@@ -17,7 +17,10 @@ def _localappdata() -> Path:
 
 def appdata_root() -> Path:
     try:
-        from backend.skills.store import appdata_dir
+        try:
+            from backend.plugin_api import appdata_dir
+        except ImportError:  # app older than backend.plugin_api
+            from backend.skills.store import appdata_dir
 
         return Path(appdata_dir()) / "roblox_mcp"
     except Exception:
@@ -27,7 +30,10 @@ def appdata_root() -> Path:
 def bridge_root() -> Path:
     """File hop directory — AppData only, never the UEFN island."""
     try:
-        from backend.skills.store import appdata_dir
+        try:
+            from backend.plugin_api import appdata_dir
+        except ImportError:  # app older than backend.plugin_api
+            from backend.skills.store import appdata_dir
 
         root = Path(appdata_dir()) / "roblox_bridge"
     except Exception:

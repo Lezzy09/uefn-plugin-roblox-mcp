@@ -26,7 +26,10 @@ def _api_key(explicit: str | None = None) -> str:
     if explicit is not None:
         return explicit.strip()
     try:
-        from backend.agent.secrets import get_key
+        try:
+            from backend.plugin_api import get_key
+        except ImportError:  # app older than backend.plugin_api
+            from backend.agent.secrets import get_key
 
         return (get_key(SECRET_KEY) or "").strip()
     except ImportError:
