@@ -4,6 +4,7 @@ from __future__ import annotations
 
 PLUGIN_ID = "roblox-mcp"
 SECRET_KEY = "roblox_open_cloud_key"
+PROJECTS_RPC = "roblox_projects"
 INTENT = (
     r"\b(roblox|luau|roblox\s*studio|studio\s*mcp|datamodel|open\s*cloud)\b"
 )

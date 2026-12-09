@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 import backend as plugin
@@ -15,6 +16,7 @@ class FakeApi:
         self.secret_tests: dict[str, object] = {}
         self.connection_fn = None
         self.connection_kwargs: dict[str, object] = {}
+        self.panel_rpcs: dict[str, object] = {}
 
     def is_enabled(self) -> bool:
         return self.enabled
@@ -35,6 +37,9 @@ class FakeApi:
     def connection(self, fn: object, **kwargs: object) -> None:
         self.connection_fn = fn
         self.connection_kwargs = kwargs
+
+    def register_panel_rpc(self, name: str, fn: object) -> None:
+        self.panel_rpcs[name] = fn
 
 
 def _register(api: FakeApi | None = None) -> FakeApi:
@@ -206,3 +211,32 @@ def test_unload_closes_session() -> None:
     with patch("backend.client.close_session") as close:
         plugin.unload()
     assert close.called
+
+
+def test_projects_tab_rpc_lists_roblox_projects() -> None:
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "plugin.json").read_text(encoding="utf-8"))
+    (source,) = manifest["contributes"]["project.sources"]
+    rows = [{"path": "C:/Games/Obby", "name": "Obby"}]
+    api = _register()
+    with patch("backend.projects.list_projects", return_value=rows):
+        assert api.panel_rpcs[source["rpc"]]() == rows
+    assert source["label"] == "Roblox projects"
+
+
+def test_projects_setting_is_in_the_roblox_tab() -> None:
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "plugin.json").read_text(encoding="utf-8"))
+    props = [
+        prop
+        for section in manifest["contributes"]["settings.sections"]
+        if section["tab"] == "Roblox"
+        for prop in section["properties"]
+    ]
+    assert "project_folders" in {prop["id"] for prop in props}
+
+
+def test_register_without_panel_rpc_support_still_registers_tools() -> None:
+    class OldApi(FakeApi):
+        register_panel_rpc = None  # type: ignore[assignment]
+
+    api = _register(OldApi())
+    assert "roblox_status" in api.tools

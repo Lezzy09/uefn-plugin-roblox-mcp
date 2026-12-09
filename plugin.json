@@ -44,6 +44,30 @@
             "description": "Creator Dashboard \u2192 Credentials \u2192 API key. Test introspects the key (enabled, scopes, IP)."
           }
         ]
+      },
+      {
+        "tab": "Roblox",
+        "id": "projects",
+        "title": "Roblox projects",
+        "description": "The Projects window has a Roblox projects tab. It lists folders with a Rojo project (*.project.json) or a place file (.rbxl / .rbxlx). Ducky looks in Documents, Desktop and the folders Studio saved to. Keep each place in its own folder: loose places directly in Documents are not listed.",
+        "order": 30,
+        "properties": [
+          {
+            "id": "project_folders",
+            "type": "string",
+            "label": "More folders to search",
+            "placeholder": "C:\\Games; D:\\Roblox",
+            "description": "Optional. Folders where you keep Roblox projects, separated by ;. Ducky searches 3 levels deep. A new project shows up within a minute."
+          }
+        ]
+      }
+    ],
+    "project.sources": [
+      {
+        "id": "roblox",
+        "label": "Roblox projects",
+        "icon": "assets/icon.svg",
+        "rpc": "roblox_projects"
       }
     ],
     "walkthrough": {

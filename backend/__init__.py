@@ -7,7 +7,7 @@ import logging
 import threading
 from typing import Any
 
-from .constants import INTENT, PLUGIN_ID, SECRET_KEY
+from .constants import INTENT, PLUGIN_ID, PROJECTS_RPC, SECRET_KEY
 
 log = logging.getLogger("uefn.plugin.roblox-mcp")
 
@@ -27,6 +27,11 @@ def register(api: Any) -> None:
     connect = getattr(api, "connection", None)
     if callable(connect):
         connect(_connection_row, label="Roblox MCP", program="roblox")
+
+    # Projects window → "Roblox projects" tab (contributes project.sources).
+    panel_rpc = getattr(api, "register_panel_rpc", None)
+    if callable(panel_rpc):
+        panel_rpc(PROJECTS_RPC, _list_projects_rpc)
 
     @api.tool(name="roblox_status", intent=INTENT, listener=False)
     def roblox_status() -> str:
@@ -310,6 +315,13 @@ def _stop_runtime() -> None:
     _RUNTIME_THREAD = None
     if thread and thread.is_alive() and thread is not threading.current_thread():
         thread.join(timeout=2.0)
+
+
+def _list_projects_rpc(**_params: Any) -> list[dict[str, str]]:
+    """Rows for the Projects window's Roblox tab: ``[{path, name}]``."""
+    from . import projects
+
+    return projects.list_projects()
 
 
 def _connection_row() -> dict[str, Any]:
