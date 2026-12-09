@@ -1,7 +1,7 @@
 {
   "id": "roblox-mcp",
   "kind": "plugin",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "label": "ROBLOX MCP",
   "description": "Control Roblox Studio from Ducky. Wraps the official Studio MCP server plus Open Cloud (publish, assets, DataStores). One Assistant toggle, then drive places from the same uefn MCP.",
   "min_app_version": "1.2.357",
