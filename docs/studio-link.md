@@ -33,7 +33,7 @@ A local plugin could send HTTP to 127.0.0.1, open a WebSocket with a custom head
 agent -> roblox_studio_* tool -> hub (127.0.0.1:47810) <- WebSocket - Ducky Studio plugin
 ```
 
-- `studio/` - TypeScript source of the Studio plugin. Not shipped.
+- `scripts/studio/` - TypeScript source of the Studio plugin. Not shipped (the build skips `scripts/`).
 - `assets/DuckyStudio.rbxmx` - the built plugin, shipped. Holds placeholders, never a token.
 - `backend/studio_hub.py` - the hub. Ducky loads this plugin in several processes (window, tool
   server, agent hosts). The first one to bind the port is the hub; the others send their calls

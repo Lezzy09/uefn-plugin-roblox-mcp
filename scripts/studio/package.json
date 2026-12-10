@@ -1,0 +1,17 @@
+{
+  "name": "ducky-studio",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Ducky Studio: the Roblox Studio side of ROBLOX MCP",
+  "scripts": {
+    "build": "rbxtsc && py ../build_studio_plugin.py",
+    "check": "rbxtsc"
+  },
+  "devDependencies": {
+    "@rbxts/compiler-types": "3.0.0-types.0",
+    "@rbxts/types": "1.0.965",
+    "roblox-ts": "3.0.0",
+    "typescript": "5.5.3"
+  }
+}

@@ -7,3 +7,8 @@ __pycache__/
 
 # Agent / local scratch dirs (never commit)
 .tmp-*
+
+# roblox-ts build output
+node_modules/
+scripts/studio/out/
+scripts/studio/include/
