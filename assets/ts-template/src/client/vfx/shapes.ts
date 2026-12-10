@@ -3,7 +3,6 @@ import { burst } from "./particles";
 import {
 	acquireEmitter,
 	acquirePart,
-	acquireWedge,
 	addStep,
 	celColorSequence,
 	FIRE_PALETTE,
@@ -13,51 +12,51 @@ import {
 	registerEffect,
 	releaseEmitter,
 	releasePart,
-	releaseWedge,
 	SMOKE_PALETTE,
 	TEXTURES,
 } from "./pool";
 import { lightPulse } from "./screen";
+import { groundSprite, sprite, SpriteHandle } from "./sprites";
 import { Palette, ShapeOptions } from "./types";
 
-/** Bright dome that grows from 0 to radius then fades: the core of an explosion. */
+/** Cel-shaded explosion dome: big explosion flipbook sprite with a ForceField rim glow. */
 export function dome(at: Vector3, radius: number, options?: ShapeOptions): void {
 	const safeRadius = math.max(radius, 1);
 	const total = math.max(motionDuration(options?.duration !== undefined ? options.duration : 0.78), 0.16);
-	const coreColor = paletteColor(options?.palette, 0, FIRE_PALETTE);
-	const shellColor = paletteColor(options?.palette, 1, FIRE_PALETTE);
 	const rimColor = paletteColor(options?.palette, 2, FIRE_PALETTE);
 
-	const core = acquirePart(Enum.PartType.Ball);
 	const shell = acquirePart(Enum.PartType.Ball);
+// Centre high enough that the ground does not slice the drawing.
+	const explosionSprite = sprite("explosion", at.add(new Vector3(0, safeRadius * 0.85, 0)), {
+		size: safeRadius * 2.25,
+		frames: [1, 15],
+		fps: 15 / total,
+		life: total,
+		grow: 1.12,
+		fadeOut: 0.18,
+		brightness: 2.6,
+		flip: math.random() < 0.5,
+	});
 	let stopStep: (() => void) | undefined;
 
-	const handle = registerEffect({ parts: 2 }, () => {
+	const handle = registerEffect({ parts: 1 }, () => {
 		if (stopStep !== undefined) {
 			stopStep();
 			stopStep = undefined;
 		}
-		releasePart(core);
+		explosionSprite.destroy();
 		releasePart(shell);
 	});
 
-	core.Material = Enum.Material.Neon;
-	core.Color = shellColor;
-	core.Transparency = 0.1;
-	core.CFrame = new CFrame(at);
-	core.Size = Vector3.one.mul(safeRadius * 0.18);
-
-	// ForceField: bright rim, see-through centre, so the core and rocks stay readable.
+	// ForceField shell provides the bright fiery rim glow around the explosion flipbook.
 	shell.Material = Enum.Material.ForceField;
 	shell.Color = rimColor;
-	shell.Transparency = 0;
+	shell.Transparency = 0.08;
 	shell.CFrame = new CFrame(at);
 	shell.Size = Vector3.one.mul(safeRadius * 0.24);
 
-
 	lightPulse(at.add(new Vector3(0, safeRadius * 0.35, 0)), safeRadius * 2.6, total * 0.75, options?.palette);
 
-	const coreDiameter = safeRadius * 1.3;
 	const shellDiameter = safeRadius * 2.0;
 	let elapsed = 0;
 
@@ -72,37 +71,27 @@ export function dome(at: Vector3, radius: number, options?: ShapeOptions): void 
 		}
 		const t = math.clamp(elapsed / total, 0, 1);
 
-		// Fast in (ease-out quart), brief bright hold, then smooth expansion fade.
 		let scale = 1;
-		if (t < 0.36) {
-			const u = t / 0.36;
+		if (t < 0.32) {
+			const u = t / 0.32;
 			const inv = 1 - u;
-			scale = 0.1 + 0.9 * (1 - inv * inv * inv * inv);
-		} else if (t < 0.54) {
-			const u = (t - 0.36) / 0.18;
-			scale = 1 + u * 0.05;
+			scale = 0.12 + 0.88 * (1 - inv * inv * inv * inv);
+		} else if (t < 0.52) {
+			const u = (t - 0.32) / 0.2;
+			scale = 1 + u * 0.06;
 		} else {
-			const u = (t - 0.54) / 0.46;
-			scale = 1.05 + u * 0.1;
+			const u = (t - 0.52) / 0.48;
+			scale = 1.06 + u * 0.12;
 		}
 
-		core.Size = Vector3.one.mul(coreDiameter * scale);
 		shell.Size = Vector3.one.mul(shellDiameter * scale);
-
-		if (t < 0.48) {
-			core.Transparency = 0.1;
-			shell.Transparency = 0;
-		} else {
-			const coreFade = math.clamp((t - 0.48) / 0.38, 0, 1);
-			const shellFade = math.clamp((t - 0.52) / 0.48, 0, 1);
-			core.Transparency = 0.1 + 0.9 * coreFade;
-			shell.Transparency = shellFade * shellFade;
-		}
+		// The rim only flashes with the blast; a lingering shell reads as a dark bowl.
+		shell.Transparency = math.clamp(0.25 + t / 0.4, 0, 1);
 		return true;
 	});
 }
 
-/** Flat ring on the ground that races outwards. */
+/** Flat cel-shaded shockwave ring racing outwards on the ground. */
 export function shockwave(at: Vector3, radius: number, options?: ShapeOptions): void {
 	const safeRadius = math.max(radius, 2);
 	const total = math.max(motionDuration(options?.duration !== undefined ? options.duration : 0.48), 0.12);
@@ -112,45 +101,35 @@ export function shockwave(at: Vector3, radius: number, options?: ShapeOptions): 
 	const coreColor = paletteColor(options?.palette, 0, FIRE_PALETTE);
 	const outerColor = paletteColor(options?.palette, 1, FIRE_PALETTE);
 
-	const outerDisc = acquirePart(Enum.PartType.Cylinder);
-	const innerDisc = acquirePart(Enum.PartType.Cylinder);
-	let stopStep: (() => void) | undefined;
+	const ringSprite = groundSprite("ring", groundPos, safeRadius * 0.14, {
+		life: total,
+		rotation: math.random() * 360,
+		spin: 42,
+		tint: coreColor.Lerp(outerColor, 0.3),
+		brightness: 2.6,
+		fadeOut: 0.55,
+	});
 
-	const handle = registerEffect({ parts: 2 }, () => {
+	let stopStep: (() => void) | undefined;
+	const handle = registerEffect({}, () => {
 		if (stopStep !== undefined) {
 			stopStep();
 			stopStep = undefined;
 		}
-		releasePart(outerDisc);
-		releasePart(innerDisc);
+		ringSprite.destroy();
 	});
-
-	// Cylinder's circular axis is local X; rotating 90 deg around Z lays the disc flat on XZ.
-	const outerCf = new CFrame(groundPos.add(new Vector3(0, 0.16, 0))).mul(CFrame.Angles(0, 0, math.pi * 0.5));
-	const innerCf = new CFrame(groundPos.add(new Vector3(0, 0.24, 0))).mul(CFrame.Angles(0, 0, math.pi * 0.5));
-
-	outerDisc.Material = Enum.Material.ForceField;
-	outerDisc.Color = outerColor;
-	outerDisc.Transparency = 0;
-	outerDisc.CFrame = outerCf;
-	outerDisc.Size = new Vector3(0.18, safeRadius * 0.25, safeRadius * 0.25);
-
-	innerDisc.Material = Enum.Material.Neon;
-	innerDisc.Color = coreColor;
-	innerDisc.Transparency = 0.55;
-	innerDisc.CFrame = innerCf;
-	innerDisc.Size = new Vector3(0.14, safeRadius * 0.18, safeRadius * 0.18);
 
 	burst("dust", groundPos.add(new Vector3(0, 0.45, 0)), {
 		count: 14,
 		scale: math.clamp(safeRadius / 14, 0.7, 2.2),
 	});
 
-	const targetDiameter = safeRadius * 2;
+	const targetDiameter = safeRadius * 2.1;
 	let elapsed = 0;
 
 	stopStep = addStep((dt) => {
-		if (!handle.isAlive()) {
+		if (!handle.isAlive() || !ringSprite.isAlive()) {
+			handle.release(false);
 			return false;
 		}
 		elapsed += dt;
@@ -161,26 +140,21 @@ export function shockwave(at: Vector3, radius: number, options?: ShapeOptions): 
 		const t = math.clamp(elapsed / total, 0, 1);
 		const inv = 1 - t;
 		const grow = 1 - inv * inv * inv;
-		const outerD = math.max(0.5, targetDiameter * (0.12 + 0.88 * grow));
-		const innerD = math.max(0.4, targetDiameter * (0.08 + 0.76 * grow));
-
-		outerDisc.Size = new Vector3(0.22 * (1 - t * 0.5), outerD, outerD);
-		innerDisc.Size = new Vector3(0.16 * (1 - t * 0.6), innerD, innerD);
-		outerDisc.Transparency = t * t;
-		innerDisc.Transparency = 0.55 + 0.45 * math.clamp(t * 3, 0, 1);
+		const diameter = math.max(0.5, targetDiameter * (0.12 + 0.88 * grow));
+		ringSprite.setSize(diameter);
 		return true;
 	});
 }
 
-interface RingSegment {
-	part: Part;
+interface RingFlame {
+	handle: SpriteHandle;
 	basePos: Vector3;
-	angle: number;
 	width: number;
+	height: number;
 	phase: number;
 }
 
-/** Wall of fire on a circle, rising then dying down. */
+/** Wall of cel-shaded fire billboards on a circle, base on the ground, rising and looping out of phase. */
 export function fireRing(at: Vector3, radius: number, options?: ShapeOptions & { height?: number }): void {
 	const safeRadius = math.max(radius, 3);
 	const wallHeight = math.max(options?.height !== undefined ? options.height : 8, 2);
@@ -188,16 +162,15 @@ export function fireRing(at: Vector3, radius: number, options?: ShapeOptions & {
 	const sample = sampleGround(at);
 	const groundPos = sample !== undefined ? sample.position : at;
 
-	const segmentCount = 12;
-	const ringColor = paletteColor(options?.palette, 1, FIRE_PALETTE);
+	const flameCount = motionCount(math.clamp(math.floor(safeRadius * 0.78), 14, 24));
 	const emitterHost = acquirePart(Enum.PartType.Block);
 	const flameEmitter = acquireEmitter();
 	const rimEmitter = acquireEmitter();
-	const segments: Array<RingSegment> = [];
+	const flames: Array<RingFlame> = [];
 	let stopStep: (() => void) | undefined;
 	let decayThread: thread | undefined;
 
-	const handle = registerEffect({ parts: segmentCount + 1, emitters: 2 }, (evicted) => {
+	const handle = registerEffect({ parts: 1, emitters: 2 }, (evicted) => {
 		if (stopStep !== undefined) {
 			stopStep();
 			stopStep = undefined;
@@ -208,50 +181,49 @@ export function fireRing(at: Vector3, radius: number, options?: ShapeOptions & {
 			});
 		}
 		decayThread = undefined;
+		for (const item of flames) {
+			item.handle.destroy();
+		}
+		flames.clear();
 		releaseEmitter(flameEmitter, evicted);
 		releaseEmitter(rimEmitter, evicted);
 		releasePart(emitterHost);
-		for (const seg of segments) {
-			releasePart(seg.part);
-		}
-		segments.clear();
 	});
 
-	// Invisible disc host lets 2 pooled emitters cover the entire ring circumference in native C++.
+	// Secondary disc emitters add soft glow and smoke volume behind the cel-shaded flame wall.
 	emitterHost.Transparency = 1;
 	emitterHost.Size = new Vector3(safeRadius * 2, 0.25, safeRadius * 2);
 	emitterHost.CFrame = new CFrame(groundPos.add(new Vector3(0, 0.25, 0)));
 
 	const sizeScale = math.clamp(wallHeight / 6, 0.7, 2.2);
-	const flameLifeMax = motionDuration(0.55);
+	const flameLifeMax = motionDuration(0.5);
 
 	flameEmitter.Texture = TEXTURES.fire;
 	flameEmitter.Color = celColorSequence(options?.palette, FIRE_PALETTE);
 	flameEmitter.LightEmission = 1;
 	flameEmitter.LightInfluence = 0;
-	flameEmitter.Brightness = 3.6;
+	flameEmitter.Brightness = 2.6;
 	flameEmitter.Shape = Enum.ParticleEmitterShape.Disc;
 	flameEmitter.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface;
 	flameEmitter.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward;
 	flameEmitter.EmissionDirection = Enum.NormalId.Top;
 	flameEmitter.SpreadAngle = new Vector2(10, 10);
 	flameEmitter.Size = new NumberSequence([
-		new NumberSequenceKeypoint(0, 1.3 * sizeScale),
-		new NumberSequenceKeypoint(0.2, 2.2 * sizeScale),
-		new NumberSequenceKeypoint(0.72, 1.4 * sizeScale),
+		new NumberSequenceKeypoint(0, 1.0 * sizeScale),
+		new NumberSequenceKeypoint(0.2, 1.6 * sizeScale),
+		new NumberSequenceKeypoint(0.72, 1.0 * sizeScale),
 		new NumberSequenceKeypoint(1, 0.1 * sizeScale),
 	]);
-	flameEmitter.Squash = new NumberSequence(0.45, 0.7);
+	flameEmitter.Squash = new NumberSequence(0.4, 0.65);
 	flameEmitter.Transparency = new NumberSequence([
-		new NumberSequenceKeypoint(0, 0.08),
-		new NumberSequenceKeypoint(0.14, 0),
-		new NumberSequenceKeypoint(0.74, 0.08),
+		new NumberSequenceKeypoint(0, 0.3),
+		new NumberSequenceKeypoint(0.2, 0.22),
+		new NumberSequenceKeypoint(0.75, 0.42),
 		new NumberSequenceKeypoint(1, 1),
 	]);
-	flameEmitter.Lifetime = new NumberRange(motionDuration(0.38), flameLifeMax);
-	// Disc+Surface shoots radially on Speed; keep Speed low and drive vertical wall rise via Acceleration.
-	flameEmitter.Speed = new NumberRange(0.5, 2.2);
-	flameEmitter.Acceleration = new Vector3(0, wallHeight * 7.5, 0);
+	flameEmitter.Lifetime = new NumberRange(motionDuration(0.35), flameLifeMax);
+	flameEmitter.Speed = new NumberRange(0.5, 2.0);
+	flameEmitter.Acceleration = new Vector3(0, wallHeight * 6.5, 0);
 	flameEmitter.Drag = 1.8;
 	flameEmitter.RotSpeed = new NumberRange(-45, 45);
 	flameEmitter.Rate = 0;
@@ -269,50 +241,57 @@ export function fireRing(at: Vector3, radius: number, options?: ShapeOptions & {
 	rimEmitter.EmissionDirection = Enum.NormalId.Top;
 	rimEmitter.SpreadAngle = new Vector2(14, 14);
 	rimEmitter.Size = new NumberSequence([
-		new NumberSequenceKeypoint(0, 1.1 * sizeScale),
-		new NumberSequenceKeypoint(0.4, 2.4 * sizeScale),
-		new NumberSequenceKeypoint(1, 3.2 * sizeScale),
+		new NumberSequenceKeypoint(0, 1.0 * sizeScale),
+		new NumberSequenceKeypoint(0.4, 2.1 * sizeScale),
+		new NumberSequenceKeypoint(1, 2.8 * sizeScale),
 	]);
 	rimEmitter.Transparency = new NumberSequence([
-		new NumberSequenceKeypoint(0, 0.55),
-		new NumberSequenceKeypoint(0.3, 0.35),
+		new NumberSequenceKeypoint(0, 0.62),
+		new NumberSequenceKeypoint(0.3, 0.45),
 		new NumberSequenceKeypoint(1, 1),
 	]);
-	rimEmitter.Lifetime = new NumberRange(motionDuration(0.45), motionDuration(0.8));
-	rimEmitter.Speed = new NumberRange(0.8, 2.6);
-	rimEmitter.Acceleration = new Vector3(0, wallHeight * 4.2, 0);
+	rimEmitter.Lifetime = new NumberRange(motionDuration(0.45), motionDuration(0.75));
+	rimEmitter.Speed = new NumberRange(0.8, 2.4);
+	rimEmitter.Acceleration = new Vector3(0, wallHeight * 3.8, 0);
 	rimEmitter.Drag = 2.2;
 	rimEmitter.Rate = 0;
 	rimEmitter.Enabled = true;
 	rimEmitter.Parent = emitterHost;
 
-	const chordWidth = (2 * math.pi * safeRadius) / segmentCount + 0.7;
-	const baseRingHeight = math.clamp(wallHeight * 0.24, 0.9, 2.6);
+	const chordWidth = (2 * math.pi * safeRadius) / flameCount;
+	const billboardWidth = math.max(chordWidth * 1.48, wallHeight * 0.55);
 
-	for (let i = 0; i < segmentCount; i += 1) {
-		const angle = (i / segmentCount) * math.pi * 2;
+	for (let i = 0; i < flameCount; i += 1) {
+		const angle = (i / flameCount) * math.pi * 2;
 		const px = groundPos.X + math.cos(angle) * safeRadius;
 		const pz = groundPos.Z + math.sin(angle) * safeRadius;
-		const segPart = acquirePart(Enum.PartType.Block);
-		segPart.Material = Enum.Material.ForceField;
-		segPart.Color = ringColor;
-		segPart.Transparency = 0.15;
-		segPart.Size = new Vector3(chordWidth, 0.15, 0.75);
-		segPart.CFrame = new CFrame(px, groundPos.Y + 0.1, pz).mul(CFrame.Angles(0, -angle + math.pi * 0.5, 0));
+		const basePos = new Vector3(px, groundPos.Y, pz);
+		const heightVar = wallHeight * (0.85 + ((i * 37) % 10) * 0.036);
+		const widthVar = billboardWidth * (0.9 + ((i * 19) % 5) * 0.05);
 
-		segments.push({
-			part: segPart,
-			basePos: new Vector3(px, groundPos.Y, pz),
-			angle: -angle + math.pi * 0.5,
-			width: chordWidth,
+		const flameSprite = sprite("fire", basePos.add(new Vector3(0, 0.2, 0)), {
+			size: new Vector2(widthVar * 0.5, 0.2),
+			fps: 22 + (i % 5),
+			loop: true,
+			startFrame: (i * 5) % 16,
+			life: math.huge,
+			brightness: 2.5,
+			flip: i % 2 === 1,
+		});
+
+		flames.push({
+			handle: flameSprite,
+			basePos,
+			width: widthVar,
+			height: heightVar,
 			phase: i * 1.7,
 		});
 	}
 
-	const peakFlameRate = motionCount(math.clamp(math.floor(safeRadius * 5.2), 45, 110));
-	const peakRimRate = motionCount(math.clamp(math.floor(safeRadius * 1.8), 16, 42));
-	const riseSec = 0.3;
-	const dieSec = math.min(0.45, total * 0.35);
+	const peakFlameRate = motionCount(math.clamp(math.floor(safeRadius * 2.1), 18, 46));
+	const peakRimRate = motionCount(math.clamp(math.floor(safeRadius * 1.1), 10, 26));
+	const riseSec = 0.24;
+	const dieSec = math.min(0.48, total * 0.35);
 	const holdEnd = math.max(riseSec, total - dieSec);
 
 	let elapsed = 0;
@@ -326,9 +305,10 @@ export function fireRing(at: Vector3, radius: number, options?: ShapeOptions & {
 			flameEmitter.Rate = 0;
 			rimEmitter.Enabled = false;
 			rimEmitter.Rate = 0;
-			for (const seg of segments) {
-				seg.part.Transparency = 1;
+			for (const item of flames) {
+				item.handle.destroy();
 			}
+			flames.clear();
 			stopStep = undefined;
 			decayThread = task.delay(flameLifeMax + 0.25, () => {
 				decayThread = undefined;
@@ -349,51 +329,48 @@ export function fireRing(at: Vector3, radius: number, options?: ShapeOptions & {
 		flameEmitter.Rate = peakFlameRate * envelope;
 		rimEmitter.Rate = peakRimRate * envelope;
 
-		for (const seg of segments) {
-			const flicker = 0.88 + 0.22 * math.sin(elapsed * 22 + seg.phase);
-			const curH = math.max(0.08, baseRingHeight * envelope * flicker);
-			seg.part.Size = new Vector3(seg.width, curH, 0.75 * (0.5 + 0.5 * envelope));
-			seg.part.CFrame = new CFrame(seg.basePos.add(new Vector3(0, curH * 0.5, 0))).mul(CFrame.Angles(0, seg.angle, 0));
-			seg.part.Transparency = math.clamp(0.15 + (1 - envelope) * 0.85, 0, 1);
+		for (const item of flames) {
+			if (!item.handle.isAlive()) {
+				continue;
+			}
+			const flicker = 0.92 + 0.14 * math.sin(elapsed * 20 + item.phase);
+			const curH = math.max(0.2, item.height * envelope * flicker);
+			const curW = math.max(0.2, item.width * (0.55 + 0.45 * envelope));
+			item.handle.setSize(new Vector2(curW, curH));
+			item.handle.moveTo(item.basePos.add(new Vector3(0, curH * 0.44, 0)));
+			item.handle.setTransparency(math.clamp((1 - envelope) * 0.95, 0, 1));
 		}
 		return true;
 	});
 }
 
 interface SpikeItem {
-	outer: WedgePart;
-	inner: WedgePart;
+	handle: SpriteHandle;
 	basePos: Vector3;
-	yaw: number;
-	tiltX: number;
-	tiltZ: number;
 	width: number;
 	height: number;
 	delay: number;
+	phase: number;
 }
 
-/** Cone-shaped flame spikes popping out of the ground at random points in a circle. */
+/** Tall narrow cel-shaded flame variants popping out of the ground with overshoot. */
 export function groundSpikes(at: Vector3, radius: number, count: number, options?: ShapeOptions): void {
-	const safeCount = motionCount(math.clamp(math.floor(count), 1, 12));
+	const safeCount = motionCount(math.clamp(math.floor(count), 1, 14));
 	const safeRadius = math.max(radius, 2);
 	const totalLife = math.max(motionDuration(options?.duration !== undefined ? options.duration : 0.75), 0.24);
 	const sample = sampleGround(at);
 	const center = sample !== undefined ? sample.position : at;
 
-	const coreColor = paletteColor(options?.palette, 0, FIRE_PALETTE);
-	const outerColor = paletteColor(options?.palette, 1, FIRE_PALETTE);
-
 	const spikes: Array<SpikeItem> = [];
 	let stopStep: (() => void) | undefined;
 
-	const handle = registerEffect({ parts: safeCount * 2 }, () => {
+	const handle = registerEffect({}, () => {
 		if (stopStep !== undefined) {
 			stopStep();
 			stopStep = undefined;
 		}
 		for (const spike of spikes) {
-			releaseWedge(spike.outer);
-			releaseWedge(spike.inner);
+			spike.handle.destroy();
 		}
 		spikes.clear();
 	});
@@ -403,38 +380,32 @@ export function groundSpikes(at: Vector3, radius: number, count: number, options
 		const dist = math.sqrt(math.random()) * safeRadius * 0.92;
 		const pos = new Vector3(center.X + math.cos(angle) * dist, center.Y, center.Z + math.sin(angle) * dist);
 
-		const width = 0.85 + math.random() * 0.85;
-		const height = 2.8 + math.random() * 4.0;
-		const yaw = math.random() * math.pi * 2;
-		const tiltX = math.rad((math.random() * 2 - 1) * 14);
-		const tiltZ = math.rad((math.random() * 2 - 1) * 14);
+		const width = 2.2 + math.random() * 1.9;
+		const height = 5.2 + math.random() * 4.8;
 		const delay = math.random() * math.min(0.18, totalLife * 0.25);
 
-		const outer = acquireWedge();
-		outer.Material = Enum.Material.Neon;
-		outer.Color = outerColor;
-		outer.Transparency = 1;
-
-		const inner = acquireWedge();
-		inner.Material = Enum.Material.Neon;
-		inner.Color = coreColor;
-		inner.Transparency = 1;
+		const sp = sprite("flames", pos, {
+			size: new Vector2(width * 0.3, 0.2),
+			randomFrame: true,
+			life: math.huge,
+			rotation: (math.random() * 2 - 1) * 11,
+			flip: math.random() < 0.5,
+			brightness: 2.6,
+			transparency: 1,
+		});
 
 		spikes.push({
-			outer,
-			inner,
+			handle: sp,
 			basePos: pos,
-			yaw,
-			tiltX,
-			tiltZ,
 			width,
 			height,
 			delay,
+			phase: i * 2.3,
 		});
 	}
 
 	let elapsed = 0;
-	const maxEnd = totalLife + 0.2;
+	const maxEnd = totalLife + 0.22;
 
 	stopStep = addStep((dt) => {
 		if (!handle.isAlive()) {
@@ -448,6 +419,9 @@ export function groundSpikes(at: Vector3, radius: number, count: number, options
 
 		let anyVisible = false;
 		for (const spike of spikes) {
+			if (!spike.handle.isAlive()) {
+				continue;
+			}
 			const localT = elapsed - spike.delay;
 			if (localT < 0) {
 				anyVisible = true;
@@ -455,39 +429,32 @@ export function groundSpikes(at: Vector3, radius: number, count: number, options
 			}
 			const u = math.clamp(localT / totalLife, 0, 1);
 			if (u >= 1) {
-				spike.outer.Transparency = 1;
-				spike.inner.Transparency = 1;
+				spike.handle.setTransparency(1);
 				continue;
 			}
 			anyVisible = true;
 
 			let grow = 1;
 			let alpha = 1;
-			if (u < 0.16) {
-				const p = u / 0.16;
-				grow = 1 - (1 - p) * (1 - p) * (1 - p);
-			} else if (u < 0.58) {
-				grow = 0.94 + 0.1 * math.sin(localT * 36);
+			if (u < 0.18) {
+				// Back-out overshoot: snaps quickly above 1.0x then settles.
+				const p = u / 0.18;
+				const pm1 = p - 1;
+				grow = 1 + 2.7 * pm1 * pm1 * pm1 + 1.7 * pm1 * pm1;
+				alpha = math.clamp(p * 3, 0, 1);
+			} else if (u < 0.6) {
+				grow = 0.96 + 0.08 * math.sin(localT * 30 + spike.phase);
 			} else {
-				const p = (u - 0.58) / 0.42;
-				grow = math.max(0.05, 1 - p * p);
+				const p = (u - 0.6) / 0.4;
+				grow = math.max(0.1, 1 - p * p * 0.85);
 				alpha = 1 - p * p;
 			}
 
-			const curH = math.max(0.15, spike.height * grow);
-			const curW = math.max(0.1, spike.width * (0.35 + 0.65 * grow));
-			const baseCf = new CFrame(spike.basePos.add(new Vector3(0, curH * 0.46, 0))).mul(
-				CFrame.Angles(spike.tiltX, spike.yaw, spike.tiltZ),
-			);
-
-			// Two crossed wedges rotated 90 deg form a readable 3D flame cone with a hot core.
-			spike.outer.Size = new Vector3(curW * 0.52, curH, curW);
-			spike.outer.CFrame = baseCf;
-			spike.outer.Transparency = math.clamp(0.08 + (1 - alpha) * 0.92, 0, 1);
-
-			spike.inner.Size = new Vector3(curW * 0.36, curH * 1.12, curW * 0.72);
-			spike.inner.CFrame = baseCf.mul(CFrame.Angles(0, math.pi * 0.5, 0));
-			spike.inner.Transparency = math.clamp(1 - alpha, 0, 1);
+			const curH = math.max(0.2, spike.height * grow);
+			const curW = math.max(0.2, spike.width * (0.45 + 0.55 * math.min(grow, 1.1)));
+			spike.handle.setSize(new Vector2(curW, curH));
+			spike.handle.moveTo(spike.basePos.add(new Vector3(0, curH * 0.44, 0)));
+			spike.handle.setTransparency(math.clamp(1 - alpha, 0, 1));
 		}
 
 		if (!anyVisible) {
@@ -539,7 +506,6 @@ export function orb(
 			}
 			core.CFrame = at;
 			shell.CFrame = at;
-			// Keep outer glow shell tracking any caller Size/Transparency animation on `part`.
 			shell.Size = core.Size.mul(1.22);
 			shell.Transparency = math.clamp(0.45 + core.Transparency * 0.55, 0, 1);
 		},

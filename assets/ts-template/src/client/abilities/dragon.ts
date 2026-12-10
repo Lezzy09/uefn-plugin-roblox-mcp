@@ -1,4 +1,4 @@
-import { RunService } from "@rbxts/services";
+import { RunService, Workspace } from "@rbxts/services";
 import { playSfxAt } from "../fx/sfx";
 import {
 	aura,
@@ -11,23 +11,25 @@ import {
 	fovPunch,
 	groundSpikes,
 	lightPulse,
-	orb,
 	Palette,
 	screenTint,
 	shake,
 	shockwave,
 	speedLines,
+	sprite,
+	SpriteHandle,
+	strip,
+	StripHandle,
 	timeline,
 } from "../vfx";
 import { getCasterRig, isLivePart, resolveGround } from "./rig";
 
 const DRAGON_CORE: Palette = ["#FFFFFF", "#FFF29C", "#FF9A1F"];
-const DRAGON_HEAD: Palette = ["#FFFFFF", "#FFF199", "#FF8A18"];
 const DRAGON_BODY: Palette = ["#FFF08A", "#FF7B14", "#C8240E"];
 const DRAGON_DARK: Palette = ["#1A0A08", "#2B100C"];
 const DRAGON_SMOKE: Palette = ["#3A1E18", "#181014"];
 
-const SEGMENT_COUNT = 16;
+const BODY_SEGMENTS = 22;
 const SPLINE_SAMPLES = 96;
 const FLIGHT_START = 0.45;
 const IMPACT_TIME = 1.75;
@@ -35,17 +37,14 @@ const FLIGHT_DURATION = IMPACT_TIME - FLIGHT_START;
 
 type LiveAura = Aura & { setIntensity(intensity: number): void };
 
-interface DragonOrb {
-	readonly part: BasePart;
-	moveTo(at: CFrame): void;
-	destroy(): void;
-}
-
-interface DragonSegment {
-	readonly body: DragonOrb;
-	readonly flame: LiveAura;
-	readonly extraInstances: Array<Instance>;
-	emerged: boolean;
+interface BodySegment {
+	bodyStrip?: StripHandle;
+	jointFlame?: SpriteHandle;
+	readonly hasJointFlame: boolean;
+	readonly width: number;
+	readonly scrollOffset: number;
+	readonly startFrame: number;
+	readonly flipFlame: boolean;
 	retired: boolean;
 }
 
@@ -134,71 +133,28 @@ function headProgress(u: number): number {
 		return 0.64 + 0.36 * t * t;
 	}
 	// Continue plunging smoothly after impact so the tail whips into the explosion.
-	return 1 + (u - 1) * 1.6;
+	return 1 + (u - 1) * 1.65;
 }
 
-function segmentRadius(index: number): number {
-	if (index === 0) {
-		return 2.35;
-	}
-	const t = index / (SEGMENT_COUNT - 1);
-	return 1.85 - t * 1.4;
+/** Thick blazing body near the head, tapering smoothly to a fiery tail tip. */
+function segmentWidth(index: number): number {
+	const t = index / (BODY_SEGMENTS - 1);
+	return 11 * (1 - 0.8 * t * t) * (1 - 0.14 * t);
 }
 
-function attachHeadTrail(part: BasePart, radius: number): Array<Instance> {
-	const attTop = new Instance("Attachment");
-	attTop.Name = "DragonTrailTop";
-	attTop.Position = new Vector3(0, radius * 0.7, 0);
-	attTop.Parent = part;
-
-	const attBottom = new Instance("Attachment");
-	attBottom.Name = "DragonTrailBottom";
-	attBottom.Position = new Vector3(0, -radius * 0.7, 0);
-	attBottom.Parent = part;
-
-	const trail = new Instance("Trail");
-	trail.Name = "DragonHeadTrail";
-	trail.Attachment0 = attTop;
-	trail.Attachment1 = attBottom;
-	trail.Texture = "rbxasset://textures/glow.png";
-	trail.Enabled = false;
-	trail.FaceCamera = true;
-	trail.LightEmission = 1;
-	trail.LightInfluence = 0;
-	trail.Lifetime = 0.35;
-	trail.MinLength = 0.2;
-	trail.Color = new ColorSequence([
-		new ColorSequenceKeypoint(0, Color3.fromHex("#FFFFFF")),
-		new ColorSequenceKeypoint(0.28, Color3.fromHex("#FFD23F")),
-		new ColorSequenceKeypoint(0.72, Color3.fromHex("#FF5E14")),
-		new ColorSequenceKeypoint(1, Color3.fromHex("#B81D0A")),
-	]);
-	trail.Transparency = new NumberSequence([
-		new NumberSequenceKeypoint(0, 0),
-		new NumberSequenceKeypoint(0.65, 0.25),
-		new NumberSequenceKeypoint(1, 1),
-	]);
-	trail.WidthScale = new NumberSequence([
-		new NumberSequenceKeypoint(0, 1.35),
-		new NumberSequenceKeypoint(0.5, 0.85),
-		new NumberSequenceKeypoint(1, 0),
-	]);
-	trail.Parent = part;
-
-	return [trail, attTop, attBottom];
-}
-
-function retireSegment(seg: DragonSegment): void {
+function retireSegment(seg: BodySegment): void {
 	if (seg.retired) {
 		return;
 	}
 	seg.retired = true;
-	seg.flame.stop();
-	for (const inst of seg.extraInstances) {
-		inst.Destroy();
+	if (seg.bodyStrip !== undefined) {
+		seg.bodyStrip.destroy();
+		seg.bodyStrip = undefined;
 	}
-	seg.extraInstances.clear();
-	seg.body.destroy();
+	if (seg.jointFlame !== undefined) {
+		seg.jointFlame.destroy();
+		seg.jointFlame = undefined;
+	}
 }
 
 export function play(caster: Player, origin: CFrame, aim: Vector3): void {
@@ -236,16 +192,26 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 	const arcTable = buildArcTable(controlPoints, SPLINE_SAMPLES);
 	const apexPos = sampleArc(arcTable, arcTable.totalLength * 0.56);
 	const divePos = sampleArc(arcTable, arcTable.totalLength * 0.72);
-	const segSpacing = math.clamp(arcTable.totalLength * 0.022, 1.5, 2.35);
+	const segSpacing = math.clamp(arcTable.totalLength * 0.017, 1.25, 1.85);
 
 	let fistAura: LiveAura | undefined;
 	let flightConn: RBXScriptConnection | undefined;
-	const segments: Array<DragonSegment> = [];
+	let headSprite: SpriteHandle | undefined;
+	let headLightAtt: Attachment | undefined;
+	const segments: Array<BodySegment> = [];
 
 	const stopFlight = (): void => {
 		if (flightConn !== undefined) {
 			flightConn.Disconnect();
 			flightConn = undefined;
+		}
+		if (headSprite !== undefined) {
+			headSprite.destroy();
+			headSprite = undefined;
+		}
+		if (headLightAtt !== undefined) {
+			headLightAtt.Destroy();
+			headLightAtt = undefined;
 		}
 		for (const seg of segments) {
 			retireSegment(seg);
@@ -254,65 +220,148 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 	};
 
 	const spawnDragonFlight = (): void => {
-		const parkedCf = new CFrame(emergePos.add(new Vector3(0, -8, 0)));
-		for (let i = 0; i < SEGMENT_COUNT; i += 1) {
-			const radius = segmentRadius(i);
-			const palette = i === 0 ? DRAGON_HEAD : DRAGON_BODY;
-			const body = orb(radius, { palette });
-			body.moveTo(parkedCf);
+		headSprite = sprite("dragonHead", emergePos, {
+			size: 16,
+			life: math.huge,
+			brightness: 2.6,
+		});
 
-			const flame = aura("fire", body.part, {
-				scale: math.max(0.55, radius * 0.65),
-				palette: DRAGON_BODY,
+		const lightAtt = new Instance("Attachment");
+		lightAtt.Name = "DragonHeadLight";
+		lightAtt.WorldPosition = emergePos;
+		lightAtt.Parent = Workspace.Terrain;
+		const headLight = new Instance("PointLight");
+		headLight.Color = Color3.fromHex("#FF9A1F");
+		headLight.Brightness = 4.2;
+		headLight.Range = 36;
+		headLight.Shadows = false;
+		headLight.Parent = lightAtt;
+		headLightAtt = lightAtt;
+
+		for (let i = 0; i < BODY_SEGMENTS; i += 1) {
+			segments.push({
+				hasJointFlame: i % 2 === 0,
+				width: segmentWidth(i),
+				scrollOffset: (i * 0.31) % 1,
+				startFrame: (i * 3) % 16,
+				flipFlame: i % 4 === 0,
+				retired: false,
 			});
-			flame.setIntensity(0);
-
-			const extraInstances = i === 0 ? attachHeadTrail(body.part, radius) : [];
-			segments.push({ body, flame, extraInstances, emerged: false, retired: false });
 		}
 
+		let headFlipped = false;
 		const startedAt = os.clock();
-		flightConn = RunService.Heartbeat.Connect(() => {
+		flightConn = RunService.RenderStepped.Connect(() => {
 			const elapsed = os.clock() - startedAt;
 			const u = elapsed / FLIGHT_DURATION;
 			const headDist = headProgress(u) * arcTable.totalLength;
 
-			let aliveCount = 0;
-			for (let i = 0; i < segments.size(); i += 1) {
-				const seg = segments[i];
-				if (seg.retired) {
-					continue;
-				}
-				const segDist = headDist - i * segSpacing;
-				if (segDist < 0) {
-					aliveCount += 1;
-					continue;
-				}
-				if (segDist > arcTable.totalLength) {
-					retireSegment(seg);
-					continue;
-				}
+			// Update head sprite facing along the projected 2D screen travel direction.
+			if (headSprite !== undefined) {
+				if (headDist > arcTable.totalLength) {
+					headSprite.destroy();
+					headSprite = undefined;
+					if (headLightAtt !== undefined) {
+						headLightAtt.Destroy();
+						headLightAtt = undefined;
+					}
+				} else {
+					const headPos = sampleArc(arcTable, headDist);
+					const aheadPos =
+						headDist + 2.0 <= arcTable.totalLength
+							? sampleArc(arcTable, headDist + 2.0)
+							: headPos.add(headPos.sub(sampleArc(arcTable, math.max(0, headDist - 2.0))));
 
-				aliveCount += 1;
-				const pos = sampleArc(arcTable, segDist);
-				const lookPos = sampleArc(arcTable, math.min(arcTable.totalLength, segDist + 1.2));
-				const dir = lookPos.sub(pos);
-				const cf = dir.Magnitude > 1e-3 ? CFrame.lookAt(pos, lookPos) : new CFrame(pos);
-				seg.body.moveTo(cf);
+					headSprite.moveTo(headPos);
+					if (headLightAtt !== undefined) {
+						headLightAtt.WorldPosition = headPos;
+					}
+					if (u > 0.72) {
+						const diveGrow = 12 + math.clamp((u - 0.72) / 0.28, 0, 1) * 1.8;
+						headSprite.setSize(diveGrow);
+					}
 
-				if (!seg.emerged) {
-					seg.emerged = true;
-					const tailFactor = 1 - (i / SEGMENT_COUNT) * 0.35;
-					seg.flame.setIntensity(tailFactor);
-					for (const inst of seg.extraInstances) {
-						if (inst.IsA("Trail")) {
-							inst.Enabled = true;
+					const camera = Workspace.CurrentCamera;
+					if (camera !== undefined) {
+						const [p0] = camera.WorldToViewportPoint(headPos);
+						const [p1] = camera.WorldToViewportPoint(aheadPos);
+						if (p0.Z > 0.1 && p1.Z > 0.1) {
+							const dx = p1.X - p0.X;
+							const dy = p1.Y - p0.Y;
+							if (dx * dx + dy * dy > 0.25) {
+								if (math.abs(dx) > 1.2) {
+									headFlipped = dx > 0;
+								}
+								// dragonHead faces left by default: flip when moving right on screen.
+								const rotDeg = headFlipped ? math.deg(math.atan2(dy, dx)) : math.deg(math.atan2(-dy, -dx));
+								headSprite.setFlip(headFlipped);
+								headSprite.setRotation(rotDeg);
+							}
 						}
 					}
 				}
 			}
 
-			if (aliveCount === 0 || elapsed > FLIGHT_DURATION + 0.9) {
+			let aliveCount = headSprite !== undefined ? 1 : 0;
+			for (let i = 0; i < segments.size(); i += 1) {
+				const seg = segments[i];
+				if (seg.retired) {
+					continue;
+				}
+				const dFront = headDist - i * segSpacing;
+				const dBack = dFront - segSpacing;
+				if (dFront <= 0.2) {
+					aliveCount += 1;
+					continue;
+				}
+				if (dBack >= arcTable.totalLength) {
+					retireSegment(seg);
+					continue;
+				}
+
+				aliveCount += 1;
+				const pFront = sampleArc(arcTable, math.clamp(dFront, 0, arcTable.totalLength));
+				const pBack = sampleArc(arcTable, math.clamp(dBack, 0, arcTable.totalLength));
+				const delta = pBack.sub(pFront);
+				const len = delta.Magnitude;
+				if (len < 0.05) {
+					continue;
+				}
+				// Slight endpoint overlap hides seams on tight S-curve bends.
+				const pad = delta.div(len).mul(0.45);
+				const extFront = pFront.sub(pad);
+				const extBack = pBack.add(pad);
+
+				if (seg.bodyStrip === undefined) {
+					seg.bodyStrip = strip("fireTrail", extFront, extBack, seg.width, {
+						life: math.huge,
+						scrollSpeed: 2.8,
+						scrollOffset: seg.scrollOffset,
+						brightness: 2.5,
+					});
+				} else {
+					seg.bodyStrip.setEndpoints(extFront, extBack, seg.width);
+				}
+
+				if (seg.hasJointFlame) {
+					const flameSize = seg.width * 1.05;
+					if (seg.jointFlame === undefined) {
+						seg.jointFlame = sprite("fire", pFront, {
+							size: new Vector2(flameSize * 0.9, flameSize * 1.15),
+							fps: 25,
+							loop: true,
+							startFrame: seg.startFrame,
+							life: math.huge,
+							brightness: 2.35,
+							flip: seg.flipFlame,
+						});
+					} else {
+						seg.jointFlame.moveTo(pFront);
+					}
+				}
+			}
+
+			if (aliveCount === 0 || elapsed > FLIGHT_DURATION + 0.95) {
 				stopFlight();
 			}
 		});
@@ -327,13 +376,13 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 	};
 
 	timeline([
-		// 0.00s: Punch wind-up — white-hot flash on fist.
+		// 0.00s: Punch wind-up — white-hot impact flash on fist and fiery arm aura.
 		[
 			0,
 			() => {
 				const fistPos = getFistPos();
 				playSfxAt("charge", fistPos, { pitch: 1.15, volume: 0.75 });
-				burst("flash", fistPos, { count: 6, scale: 1.6, palette: DRAGON_CORE });
+				burst("flash", fistPos, { count: 6, scale: 1.7, palette: DRAGON_CORE });
 				burst("sparks", fistPos, { count: 16, scale: 1.1, palette: DRAGON_CORE });
 				lightPulse(fistPos, 18, 0.35, DRAGON_CORE);
 
@@ -354,14 +403,23 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 					fistAura = undefined;
 				}
 				playSfxAt("fireWhoosh", emergePos, { pitch: 0.9, volume: 0.9 });
+				sprite("explosion", emergePos.add(new Vector3(0, 3.2, 0)), {
+					size: 13,
+					frames: [1, 15],
+					fps: 28,
+					life: 0.52,
+					grow: 1.15,
+					fadeOut: 0.2,
+					brightness: 2.6,
+				});
 				burst("fire", emergePos.add(new Vector3(0, 1, 0)), {
-					count: 20,
+					count: 18,
 					scale: 1.8,
 					palette: DRAGON_BODY,
 					direction: new Vector3(0, 1, 0),
 					spread: 70,
 				});
-				burst("flash", emergePos.add(new Vector3(0, 1, 0)), {
+				burst("flash", emergePos.add(new Vector3(0, 1.5, 0)), {
 					count: 5,
 					scale: 2.0,
 					palette: DRAGON_CORE,
@@ -419,12 +477,12 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				speedLines(0.45);
 				fovPunch(-10, 0.35);
 				playSfxAt("fireWhoosh", divePos, { pitch: 1.25, volume: 1.0 });
-				burst("flash", divePos, { count: 5, scale: 2.2, palette: DRAGON_CORE });
+				burst("flash", divePos, { count: 5, scale: 2.4, palette: DRAGON_CORE });
 				lightPulse(divePos, 36, 0.35, DRAGON_CORE);
 			},
 		],
 
-		// 1.75s: Impact — huge fireball explosion, wide ring of fire wall, flame spikes, rocks & crater.
+		// 1.75s: Impact — huge cel-shaded fireball explosion, wide ring of fire wall, flame spikes, rocks & crater.
 		[
 			IMPACT_TIME,
 			() => {
@@ -438,29 +496,28 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				lightPulse(impactPos.add(new Vector3(0, 5, 0)), 75, 0.9, DRAGON_CORE);
 
 				dome(impactPos, 24, { duration: 1.0, palette: DRAGON_BODY });
-				dome(impactPos, 15, { duration: 0.55, palette: DRAGON_HEAD });
 				shockwave(impactPos.add(new Vector3(0, 0.3, 0)), 42, { duration: 0.7, palette: DRAGON_CORE });
 
 				fireRing(impactPos, 30, { duration: 1.75, height: 11, palette: DRAGON_BODY });
-				groundSpikes(impactPos, 25, 14, { duration: 1.45, palette: DRAGON_BODY });
+				groundSpikes(impactPos, 25, 12, { duration: 1.45, palette: DRAGON_BODY });
 
-				debris(impactPos.add(new Vector3(0, 1, 0)), 16, { force: 64 });
+				debris(impactPos.add(new Vector3(0, 1, 0)), 14, { force: 64 });
 				crater(impactPos, 18, { stay: 6.0 });
 
-				burst("flash", impactPos.add(new Vector3(0, 3, 0)), {
-					count: 10,
-					scale: 3.4,
+				burst("flash", impactPos.add(new Vector3(0, 3.5, 0)), {
+					count: 8,
+					scale: 3.6,
 					palette: DRAGON_CORE,
 				});
 				burst("fire", impactPos.add(new Vector3(0, 2.5, 0)), {
-					count: 28,
+					count: 24,
 					scale: 2.8,
 					palette: DRAGON_BODY,
 					direction: new Vector3(0, 1, 0),
 					spread: 80,
 				});
 				burst("embers", impactPos.add(new Vector3(0, 4, 0)), {
-					count: 24,
+					count: 20,
 					scale: 2.0,
 					palette: DRAGON_CORE,
 					direction: new Vector3(0, 1, 0),
@@ -473,7 +530,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 		[
 			2.08,
 			() => {
-				groundSpikes(impactPos, 20, 8, { duration: 1.15, palette: DRAGON_BODY });
+				groundSpikes(impactPos, 20, 7, { duration: 1.15, palette: DRAGON_BODY });
 				for (let i = 0; i < 6; i += 1) {
 					const angle = (i / 6) * math.pi * 2;
 					const rimProbe = impactPos.add(new Vector3(math.cos(angle) * 28, 4, math.sin(angle) * 28));
@@ -501,7 +558,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 			2.7,
 			() => {
 				burst("embers", impactPos.add(new Vector3(0, 3, 0)), {
-					count: 16,
+					count: 14,
 					scale: 1.4,
 					palette: DRAGON_BODY,
 					direction: new Vector3(0, 1, 0),

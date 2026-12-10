@@ -11,14 +11,8 @@ import {
 	releaseBeam,
 } from "./pool";
 import { lightPulse } from "./screen";
+import { sprite, strip, StripHandle } from "./sprites";
 import { BoltOptions } from "./types";
-
-interface BeamPair {
-	core: Beam;
-	glow: Beam;
-	coreWidth: number;
-	glowWidth: number;
-}
 
 function orthogonalBasis(dir: Vector3): LuaTuple<[Vector3, Vector3]> {
 	const upRef = math.abs(dir.Y) > 0.92 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
@@ -53,48 +47,29 @@ function jitterPoints(
 	}
 }
 
-function configureBoltPair(
+function configureCoreBeam(
 	a0: Attachment,
 	a1: Attachment,
 	width: number,
 	taper0: number,
 	taper1: number,
 	coreColor: Color3,
-	glowColor: Color3,
-): BeamPair {
+): Beam {
 	const core = acquireBeam();
 	core.Attachment0 = a0;
 	core.Attachment1 = a1;
 	core.Color = new ColorSequence(coreColor);
-	core.Brightness = 4.6;
+	core.Brightness = 4.2;
 	core.LightEmission = 1;
 	core.LightInfluence = 0;
-	core.Transparency = new NumberSequence(0);
+	core.Transparency = new NumberSequence(0.15);
 	core.Width0 = width * taper0;
 	core.Width1 = width * taper1;
-	core.ZOffset = 0.4;
-
-	const glow = acquireBeam();
-	glow.Attachment0 = a0;
-	glow.Attachment1 = a1;
-	glow.Color = new ColorSequence(glowColor);
-	glow.Brightness = 2.6;
-	glow.LightEmission = 1;
-	glow.LightInfluence = 0;
-	glow.Transparency = new NumberSequence(0.42);
-	glow.Width0 = width * taper0 * 2.8;
-	glow.Width1 = width * taper1 * 2.8;
-	glow.ZOffset = 0;
-
-	return {
-		core,
-		glow,
-		coreWidth: width,
-		glowWidth: width * 2.8,
-	};
+	core.ZOffset = 0.35;
+	return core;
 }
 
-/** A jagged lightning bolt between two points, with a flash of light. */
+/** A jagged cel-shaded lightning bolt between two points (drawn bolt strips + thin hot core). */
 export function bolt(from: Vector3, to: Vector3, options?: BoltOptions): void {
 	const delta = to.sub(from);
 	const dist = delta.Magnitude;
@@ -106,18 +81,23 @@ export function bolt(from: Vector3, to: Vector3, options?: BoltOptions): void {
 	const width = math.max(options?.width !== undefined ? options.width : 0.55, 0.08);
 	const jitter = options?.jitter !== undefined ? math.max(options.jitter, 0) : math.clamp(dist * 0.11, 0.8, 4.5);
 	const branchCount = motionCount(math.clamp(math.floor(options?.branches !== undefined ? options.branches : 0), 0, 3));
-	const segments = math.clamp(math.floor(dist / 7) + 3, 4, 8);
-	const branchSegments = 2;
+	const segments = dist >= 28 ? 4 : dist >= 12 ? 3 : 2;
+	const branchSegments = 1;
 
-	const totalBeams = (segments + branchCount * branchSegments) * 2;
+	const totalBeams = segments + branchCount * branchSegments;
 	const coreColor = paletteColor(options?.palette, 0, ELECTRIC_PALETTE);
-	const glowColor = paletteColor(options?.palette, 1, ELECTRIC_PALETTE);
+	const tintColor = paletteColor(options?.palette, 1, ELECTRIC_PALETTE).Lerp(coreColor, 0.55);
+	// The drawn bolt occupies the inner band of the texture; widen the strip so the core matches `width`.
+	const mainStripWidth = math.clamp(width * 5.2, 1.8, 15);
+	const coreWidth = math.max(width * 0.42, 0.06);
 
 	const mainAtts: Array<Attachment> = [];
-	const branchAtts: Array<Array<Attachment>> = [];
+	const branchAtts: Array<Attachment> = [];
 	const branchRootIndices: Array<number> = [];
 	const branchOffsets: Array<Vector3> = [];
-	const beamPairs: Array<BeamPair> = [];
+	const coreBeams: Array<Beam> = [];
+	const mainStrips: Array<StripHandle> = [];
+	const branchStrips: Array<StripHandle> = [];
 	let stopStep: (() => void) | undefined;
 
 	const handle = registerEffect({ beams: totalBeams }, () => {
@@ -125,19 +105,24 @@ export function bolt(from: Vector3, to: Vector3, options?: BoltOptions): void {
 			stopStep();
 			stopStep = undefined;
 		}
-		for (const pair of beamPairs) {
-			releaseBeam(pair.core);
-			releaseBeam(pair.glow);
+		for (const s of mainStrips) {
+			s.destroy();
 		}
-		beamPairs.clear();
+		mainStrips.clear();
+		for (const s of branchStrips) {
+			s.destroy();
+		}
+		branchStrips.clear();
+		for (const b of coreBeams) {
+			releaseBeam(b);
+		}
+		coreBeams.clear();
 		for (const att of mainAtts) {
 			releaseAttachment(att);
 		}
 		mainAtts.clear();
-		for (const list of branchAtts) {
-			for (const att of list) {
-				releaseAttachment(att);
-			}
+		for (const att of branchAtts) {
+			releaseAttachment(att);
 		}
 		branchAtts.clear();
 	});
@@ -146,9 +131,9 @@ export function bolt(from: Vector3, to: Vector3, options?: BoltOptions): void {
 		mainAtts.push(acquireAttachment());
 	}
 	for (let i = 0; i < segments; i += 1) {
-		const t0 = 1 - (i / segments) * 0.22;
-		const t1 = 1 - ((i + 1) / segments) * 0.22;
-		beamPairs.push(configureBoltPair(mainAtts[i], mainAtts[i + 1], width, t0, t1, coreColor, glowColor));
+		const t0 = 1 - (i / segments) * 0.2;
+		const t1 = 1 - ((i + 1) / segments) * 0.2;
+		coreBeams.push(configureCoreBeam(mainAtts[i], mainAtts[i + 1], coreWidth, t0, t1, coreColor));
 	}
 
 	const dir = delta.Unit;
@@ -158,48 +143,60 @@ export function bolt(from: Vector3, to: Vector3, options?: BoltOptions): void {
 		branchRootIndices.push(rootIdx);
 
 		const angle = math.random() * math.pi * 2;
-		const branchLen = dist * (0.22 + math.random() * 0.16);
+		const branchLen = dist * (0.24 + math.random() * 0.16);
 		const sideDir = right.mul(math.cos(angle)).add(up.mul(math.sin(angle))).add(dir.mul(0.55)).Unit;
 		branchOffsets.push(sideDir.mul(branchLen));
 
-		const list: Array<Attachment> = [];
-		for (let k = 0; k < branchSegments; k += 1) {
-			list.push(acquireAttachment());
-		}
-		branchAtts.push(list);
+		const tipAtt = acquireAttachment();
+		branchAtts.push(tipAtt);
+		coreBeams.push(configureCoreBeam(mainAtts[rootIdx], tipAtt, coreWidth * 0.55, 1, 0.25, coreColor));
+	}
 
-		let prevAtt = mainAtts[rootIdx];
-		for (let k = 0; k < branchSegments; k += 1) {
-			const curAtt = list[k];
-			const bWidth = width * 0.55;
-			const t0 = 1 - (k / branchSegments) * 0.7;
-			const t1 = 1 - ((k + 1) / branchSegments) * 0.7;
-			beamPairs.push(configureBoltPair(prevAtt, curAtt, bWidth, t0, t1, coreColor, glowColor));
-			prevAtt = curAtt;
-		}
+	// Build drawn bolt strips (2 chained strips on long bolts, 1 on short bolts).
+	const stripSpans: Array<[number, number]> = [];
+	if (segments >= 4) {
+		stripSpans.push([0, 2]);
+		stripSpans.push([2, 4]);
+	} else {
+		stripSpans.push([0, segments]);
+	}
+
+	for (let i = 0; i < stripSpans.size(); i += 1) {
+		mainStrips.push(
+			strip("bolt", from, to, mainStripWidth, {
+				life: math.huge,
+				tint: tintColor,
+				brightness: 3.1,
+				flip: math.random() < 0.5,
+			}),
+		);
+	}
+	for (let b = 0; b < branchCount; b += 1) {
+		branchStrips.push(
+			strip("bolt", from, to, mainStripWidth * 0.52, {
+				life: math.huge,
+				tint: tintColor,
+				brightness: 2.7,
+				flip: math.random() < 0.5,
+			}),
+		);
 	}
 
 	const reseed = (): void => {
 		jitterPoints(from, to, segments, jitter, mainAtts);
+		for (let i = 0; i < stripSpans.size(); i += 1) {
+			const span = stripSpans[i];
+			const p0 = mainAtts[span[0]].WorldPosition;
+			const p1 = mainAtts[span[1]].WorldPosition;
+			mainStrips[i].setEndpoints(p0, p1, mainStripWidth);
+			mainStrips[i].setFlip(math.random() < 0.5);
+		}
 		for (let b = 0; b < branchCount; b += 1) {
 			const rootPos = mainAtts[branchRootIndices[b]].WorldPosition;
 			const tipPos = rootPos.add(branchOffsets[b]);
-			const list = branchAtts[b];
-			const bJitter = jitter * 0.55;
-			for (let k = 0; k < branchSegments; k += 1) {
-				const u = (k + 1) / branchSegments;
-				let p = rootPos.Lerp(tipPos, u);
-				if (k < branchSegments - 1) {
-					p = p.add(
-						new Vector3(
-							(math.random() * 2 - 1) * bJitter,
-							(math.random() * 2 - 1) * bJitter,
-							(math.random() * 2 - 1) * bJitter,
-						),
-					);
-				}
-				list[k].WorldPosition = p;
-			}
+			branchAtts[b].WorldPosition = tipPos;
+			branchStrips[b].setEndpoints(rootPos, tipPos, mainStripWidth * 0.52);
+			branchStrips[b].setFlip(math.random() < 0.5);
 		}
 	};
 
@@ -226,11 +223,16 @@ export function bolt(from: Vector3, to: Vector3, options?: BoltOptions): void {
 		}
 		const t = math.clamp(elapsed / duration, 0, 1);
 		const fade = t < 0.62 ? 1 : 1 - (t - 0.62) / 0.38;
-		const coreTrans = new NumberSequence(math.clamp(1 - fade, 0, 1));
-		const glowTrans = new NumberSequence(math.clamp(0.42 + (1 - fade) * 0.58, 0, 1));
-		for (const pair of beamPairs) {
-			pair.core.Transparency = coreTrans;
-			pair.glow.Transparency = glowTrans;
+		const trans = math.clamp(1 - fade, 0, 1);
+		const coreTrans = new NumberSequence(math.clamp(0.15 + trans * 0.85, 0, 1));
+		for (const b of coreBeams) {
+			b.Transparency = coreTrans;
+		}
+		for (const s of mainStrips) {
+			s.setTransparency(trans);
+		}
+		for (const s of branchStrips) {
+			s.setTransparency(math.clamp(trans + 0.1, 0, 1));
 		}
 		return true;
 	});
@@ -254,27 +256,25 @@ function spawnSurfaceArc(part: BasePart, options?: BoltOptions): void {
 	if (part.Parent === undefined) {
 		return;
 	}
-	const arcDuration = motionDuration(0.12);
+	const arcDuration = motionDuration(0.13);
 	const segments = 3;
-	const width = math.max(options?.width !== undefined ? options.width : 0.14, 0.05);
+	const width = math.max(options?.width !== undefined ? options.width : 0.12, 0.05);
 	const jitter = options?.jitter !== undefined ? options.jitter : 0.45;
 	const coreColor = paletteColor(options?.palette, 0, ELECTRIC_PALETTE);
-	const glowColor = paletteColor(options?.palette, 1, ELECTRIC_PALETTE);
 
 	const atts: Array<Attachment> = [];
-	const beamPairs: Array<BeamPair> = [];
+	const coreBeams: Array<Beam> = [];
 	let stopStep: (() => void) | undefined;
 
-	const handle = registerEffect({ beams: segments * 2 }, () => {
+	const handle = registerEffect({ beams: segments }, () => {
 		if (stopStep !== undefined) {
 			stopStep();
 			stopStep = undefined;
 		}
-		for (const pair of beamPairs) {
-			releaseBeam(pair.core);
-			releaseBeam(pair.glow);
+		for (const b of coreBeams) {
+			releaseBeam(b);
 		}
-		beamPairs.clear();
+		coreBeams.clear();
 		for (const att of atts) {
 			releaseAttachment(att);
 		}
@@ -285,7 +285,7 @@ function spawnSurfaceArc(part: BasePart, options?: BoltOptions): void {
 		atts.push(acquireAttachment());
 	}
 	for (let i = 0; i < segments; i += 1) {
-		beamPairs.push(configureBoltPair(atts[i], atts[i + 1], width, 1, 1, coreColor, glowColor));
+		coreBeams.push(configureCoreBeam(atts[i], atts[i + 1], width * 0.75, 1, 1, coreColor));
 	}
 
 	const half = part.Size.mul(0.5);
@@ -298,7 +298,6 @@ function spawnSurfaceArc(part: BasePart, options?: BoltOptions): void {
 			const u = i / segments;
 			let p = p0.Lerp(pEnd, u);
 			if (i > 0 && i < segments) {
-				// Push intermediate knots outward from part center so arcs crawl outside the mesh.
 				const outDir = p.Magnitude > 0.01 ? p.Unit : new Vector3(0, 1, 0);
 				p = p
 					.add(outDir.mul(0.25 + math.random() * jitter * 0.6))
@@ -343,24 +342,24 @@ function spawnSurfaceArc(part: BasePart, options?: BoltOptions): void {
 		const t = math.clamp(elapsed / arcDuration, 0, 1);
 		const fade = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45;
 		const coreTrans = new NumberSequence(math.clamp(1 - fade, 0, 1));
-		const glowTrans = new NumberSequence(math.clamp(0.45 + (1 - fade) * 0.55, 0, 1));
-		for (const pair of beamPairs) {
-			pair.core.Transparency = coreTrans;
-			pair.glow.Transparency = glowTrans;
+		for (const b of coreBeams) {
+			b.Transparency = coreTrans;
 		}
 		return true;
 	});
 }
 
-/** Small bolts crawling on a part's surface (charge). */
+/** Small cel-shaded electric arcs crawling on a part's surface (charge). */
 export function arcs(part: BasePart, duration: number, options?: BoltOptions): void {
 	if (duration <= 0 || part.Parent === undefined) {
 		return;
 	}
 	const total = motionDuration(duration);
-	const interval = motionDuration(0.085);
+	const interval = motionDuration(0.09);
+	const tint = paletteColor(options?.palette, 0, ELECTRIC_PALETTE);
 	let elapsed = 0;
 	let accum = interval;
+	let tickCount = 0;
 
 	addStep((dt) => {
 		if (part.Parent === undefined) {
@@ -373,7 +372,21 @@ export function arcs(part: BasePart, duration: number, options?: BoltOptions): v
 		accum += dt;
 		if (accum >= interval) {
 			accum = 0;
+			tickCount += 1;
 			spawnSurfaceArc(part, options);
+			if (tickCount % 2 === 1) {
+				const half = part.Size.mul(0.5);
+				const worldPos = part.CFrame.PointToWorldSpace(randomSurfaceOffset(half));
+				sprite("electric", worldPos, {
+					size: math.clamp(part.Size.Magnitude * 0.65, 1.8, 3.6),
+					life: motionDuration(0.14),
+					flickerInterval: 0.05,
+					rotation: math.random() * 360,
+					fadeOut: 0.35,
+					tint,
+					brightness: 3.3,
+				});
+			}
 		}
 		return true;
 	});

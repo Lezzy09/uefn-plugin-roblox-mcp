@@ -15,6 +15,8 @@ import {
 	shake,
 	shockwave,
 	speedLines,
+	sprite,
+	strip,
 	timeline,
 } from "../vfx";
 import { getCasterRig, isLivePart, resolveGround } from "./rig";
@@ -65,7 +67,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 	};
 
 	timeline([
-		// 0.00s: Anticipation — foot sparks, low arcs, flames ignite on arms, charge SFX.
+		// 0.00s: Anticipation — foot sparks, low bolts, fire sprites on arms, electric sprites on body.
 		[
 			0,
 			() => {
@@ -81,12 +83,12 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				});
 				burst("electric", feetPos, { count: 10, scale: 1.0, palette: THUNDER_CORE });
 
-				// Low sparks crawling across the ground around the caster's feet.
+				// Low bolts crawling across the ground around the caster's feet.
 				for (let i = 0; i < 3; i += 1) {
 					const angle = (i / 3) * math.pi * 2 + 0.4;
 					const outer = ringPoint(hitPos, 5.5, angle, 0.35);
 					bolt(feetPos, outer, {
-						width: 0.25,
+						width: 0.28,
 						jitter: 0.7,
 						branches: 1,
 						duration: 0.32,
@@ -97,21 +99,21 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				const rig = getCasterRig(caster);
 				if (isLivePart(rig.leftArm)) {
 					const leftFire = aura("fire", rig.leftArm, { scale: 0.85, palette: THUNDER_FLAME });
-					leftFire.setIntensity(0.55);
+					leftFire.setIntensity(0.6);
 					activeAuras.push(leftFire);
-					arcs(rig.leftArm, 0.82, { width: 0.18, jitter: 0.55, branches: 1, palette: THUNDER_CORE });
+					arcs(rig.leftArm, 0.82, { width: 0.16, jitter: 0.55, palette: THUNDER_CORE });
 				}
 				if (isLivePart(rig.rightArm)) {
 					const rightFire = aura("fire", rig.rightArm, { scale: 0.85, palette: THUNDER_FLAME });
-					rightFire.setIntensity(0.55);
+					rightFire.setIntensity(0.6);
 					activeAuras.push(rightFire);
-					arcs(rig.rightArm, 0.82, { width: 0.18, jitter: 0.55, branches: 1, palette: THUNDER_CORE });
+					arcs(rig.rightArm, 0.82, { width: 0.16, jitter: 0.55, palette: THUNDER_CORE });
 				}
 				if (isLivePart(rig.torso)) {
-					const bodyElec = aura("electric", rig.torso, { scale: 1.1, palette: THUNDER_CORE });
-					bodyElec.setIntensity(0.55);
+					const bodyElec = aura("electric", rig.torso, { scale: 1.15, palette: THUNDER_CORE });
+					bodyElec.setIntensity(0.65);
 					activeAuras.push(bodyElec);
-					arcs(rig.torso, 0.85, { width: 0.22, jitter: 0.8, branches: 1, palette: THUNDER_CORE });
+					arcs(rig.torso, 0.85, { width: 0.2, jitter: 0.8, palette: THUNDER_CORE });
 				}
 			},
 		],
@@ -131,6 +133,11 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 					direction: new Vector3(0, 1, 0),
 					spread: 45,
 				});
+				burst("electric", bodyPos, {
+					count: 10,
+					scale: 1.25,
+					palette: THUNDER_CORE,
+				});
 				burst("sparks", hitPos.add(new Vector3(0, 1.5, 0)), {
 					count: 14,
 					scale: 1.25,
@@ -140,9 +147,8 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				});
 				lightPulse(bodyPos, 24, 0.45, THUNDER_CORE);
 
-				// Vertical tether spark column suggesting the 3-stud floating rise.
 				bolt(hitPos.add(new Vector3(0, 0.2, 0)), floatPeak, {
-					width: 0.32,
+					width: 0.34,
 					jitter: 0.6,
 					branches: 1,
 					duration: 0.35,
@@ -153,9 +159,9 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 					const angle = (i / 3) * math.pi * 2 + 1.1;
 					const groundEnd = ringPoint(hitPos, 11, angle, 0.4);
 					bolt(bodyPos, groundEnd, {
-						width: 0.3,
+						width: 0.32,
 						jitter: 1.4,
-						branches: 2,
+						branches: 1,
 						duration: 0.26,
 						palette: THUNDER_CORE,
 					});
@@ -172,10 +178,9 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				fovPunch(-6, 0.34);
 				shake(0.22, 0.3, bodyPos);
 
-				// Sky focal flash and precursor leader bolt above the caster.
 				burst("flash", skyPos, { count: 4, scale: 2.2, palette: THUNDER_HOT });
 				bolt(skyPos, hitPos.add(new Vector3(0, 16, 0)), {
-					width: 0.55,
+					width: 0.6,
 					jitter: 2.2,
 					branches: 2,
 					duration: 0.22,
@@ -189,7 +194,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 			},
 		],
 
-		// 0.85s: Violent impact — sky lightning slams down, huge orange-white dome & flying rocks.
+		// 0.85s: Violent impact — big drawn bolt strip from the sky, impact flash, explosion dome & ring.
 		[
 			0.85,
 			() => {
@@ -197,18 +202,29 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				playSfxAt("explosion", hitPos, { volume: 0.9, pitch: 0.92 });
 
 				bolt(skyPos, hitPos, {
-					width: 2.3,
+					width: 2.4,
 					jitter: 2.8,
-					branches: 4,
+					branches: 3,
 					duration: 0.5,
 					palette: THUNDER_CORE,
 				});
-				bolt(skyPos.add(new Vector3(1.4, 0, -1.2)), hitPos, {
-					width: 1.1,
-					jitter: 1.7,
-					branches: 2,
-					duration: 0.36,
-					palette: THUNDER_HOT,
+				// Bold hero drawn bolt strip straight down the strike axis.
+				strip("bolt", skyPos, hitPos, 11.5, {
+					life: 0.34,
+					fadeOut: 0.48,
+					tint: Color3.fromHex("#FFF6C8"),
+					brightness: 3.6,
+					flip: math.random() < 0.5,
+				});
+				sprite("impact", hitPos.add(new Vector3(0, 3.5, 0)), {
+					size: 22,
+					grow: 1.6,
+					life: 0.22,
+					rotation: math.random() * 360,
+					spin: 110,
+					fadeOut: 0.65,
+					tint: Color3.fromHex("#FFF7C2"),
+					brightness: 3.5,
 				});
 
 				screenTint("flash", 0.18, THUNDER_HOT);
@@ -217,21 +233,25 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				speedLines(0.32);
 				lightPulse(hitPos.add(new Vector3(0, 4, 0)), 65, 0.7, THUNDER_CORE);
 
-				dome(hitPos, 22, { duration: 1.05, palette: THUNDER_DOME });
-				dome(hitPos, 13, { duration: 0.55, palette: THUNDER_HOT });
+				dome(hitPos, 23, { duration: 1.05, palette: THUNDER_DOME });
 				shockwave(hitPos.add(new Vector3(0, 0.25, 0)), 34, { duration: 0.65, palette: THUNDER_CORE });
 
 				burst("flash", hitPos.add(new Vector3(0, 2.5, 0)), {
-					count: 8,
-					scale: 3.2,
+					count: 6,
+					scale: 3.0,
 					palette: THUNDER_HOT,
 				});
 				burst("fire", hitPos.add(new Vector3(0, 2, 0)), {
-					count: 24,
+					count: 20,
 					scale: 2.4,
 					palette: THUNDER_FLAME,
 					direction: new Vector3(0, 1, 0),
 					spread: 85,
+				});
+				burst("sparks", hitPos.add(new Vector3(0, 2.5, 0)), {
+					count: 18,
+					scale: 1.9,
+					palette: THUNDER_CORE,
 				});
 
 				debris(hitPos.add(new Vector3(0, 1, 0)), 14, { force: 58 });
@@ -239,7 +259,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 			},
 		],
 
-		// 0.96s: Branching bolts crawl along the ground and a wide dust/dark-smoke ring expands.
+		// 0.96s: Branching ground bolts and wide cel-shaded dust/dark-smoke ring.
 		[
 			0.96,
 			() => {
@@ -250,7 +270,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 					bolt(startPos, tip, {
 						width: 0.45,
 						jitter: 1.8,
-						branches: 2,
+						branches: 1,
 						duration: 0.38,
 						palette: THUNDER_CORE,
 					});
@@ -283,7 +303,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 			() => {
 				setAllAuraIntensity(0.45);
 				burst("embers", hitPos.add(new Vector3(0, 4, 0)), {
-					count: 18,
+					count: 16,
 					scale: 1.7,
 					palette: THUNDER_FLAME,
 					direction: new Vector3(0, 1, 0),
@@ -295,7 +315,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 					const fromPos = ringPoint(hitPos, 7, angle, 0.5);
 					const toPos = ringPoint(hitPos, 15, angle + 0.35, 0.4);
 					bolt(fromPos, toPos, {
-						width: 0.3,
+						width: 0.32,
 						jitter: 1.1,
 						branches: 1,
 						duration: 0.26,

@@ -16,6 +16,8 @@ export type {
 	ShapeOptions,
 	Timeline,
 } from "./types";
+export type { SpriteHandle, SpriteOptions, StripHandle, StripOptions } from "./sprites";
+export type { Sheet, TextureName } from "./textures";
 
 export { BUDGET } from "./pool";
 export { timeline } from "./timeline";
@@ -24,3 +26,5 @@ export { arcs, bolt } from "./bolts";
 export { dome, fireRing, groundSpikes, orb, shockwave } from "./shapes";
 export { crater, debris, groundBelow } from "./ground";
 export { fovPunch, lightPulse, screenTint, shake, speedLines } from "./screen";
+export { groundSprite, sprite, strip } from "./sprites";
+export { preloadTextures, sheet } from "./textures";

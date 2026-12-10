@@ -49,6 +49,9 @@ the server only checks the cooldown, the range and that the player is alive.
 - Lines: `bolt(from, to)`, `arcs(part, seconds)`.
 - Shapes: `dome`, `shockwave`, `fireRing`, `groundSpikes`, `orb` (a moving glowing ball, for projectiles).
 - Ground: `crater`, `debris`, `groundBelow`.
+- Drawn textures: `sprite(name, at)` (faces the camera, plays a flipbook), `groundSprite`, `strip(name, from, to)`.
+  Names come from `vfx/textures.ts`: images baked into the code, no upload. They show on ImageLabel and Decal only,
+  never on ParticleEmitter, Beam or Trail (those keep `rbxasset://` textures).
 - Screen: `shake`, `fovPunch`, `screenTint`, `speedLines`, `lightPulse`. They do nothing when motion is reduced.
 - Colours: a palette from light to dark, `["#FFF6D0", "#FF9A1F", "#D63A12"]`. The hit point is white-hot,
   the rim is the darkest colour.

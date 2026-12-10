@@ -6,6 +6,7 @@ export const BUDGET: Budget = {
 	maxParts: 140,
 	maxEmitters: 32,
 	maxBeams: 96,
+	maxSprites: 160,
 };
 
 export const TEXTURES = {
@@ -137,6 +138,7 @@ export interface EffectCost {
 	parts?: number;
 	emitters?: number;
 	beams?: number;
+	sprites?: number;
 }
 
 export interface EffectHandle {
@@ -148,6 +150,7 @@ interface TrackedEffect {
 	parts: number;
 	emitters: number;
 	beams: number;
+	sprites: number;
 	alive: boolean;
 	onCleanup: (evicted: boolean) => void;
 }
@@ -155,6 +158,7 @@ interface TrackedEffect {
 let activeParts = 0;
 let activeEmitters = 0;
 let activeBeams = 0;
+let activeSprites = 0;
 const activeEffects: Array<TrackedEffect> = [];
 
 function removeEffect(entry: TrackedEffect, evicted: boolean): void {
@@ -165,6 +169,7 @@ function removeEffect(entry: TrackedEffect, evicted: boolean): void {
 	activeParts = math.max(0, activeParts - entry.parts);
 	activeEmitters = math.max(0, activeEmitters - entry.emitters);
 	activeBeams = math.max(0, activeBeams - entry.beams);
+	activeSprites = math.max(0, activeSprites - entry.sprites);
 	const idx = activeEffects.indexOf(entry);
 	if (idx >= 0) {
 		activeEffects.remove(idx);
@@ -176,17 +181,23 @@ export function registerEffect(cost: EffectCost, onCleanup: (evicted: boolean) =
 	const needParts = cost.parts !== undefined ? cost.parts : 0;
 	const needEmitters = cost.emitters !== undefined ? cost.emitters : 0;
 	const needBeams = cost.beams !== undefined ? cost.beams : 0;
+	const needSprites = cost.sprites !== undefined ? cost.sprites : 0;
 
 	// Evict oldest first, but only effects that free what is missing: a bolt must not wipe out a dome.
 	for (;;) {
 		const overParts = activeParts + needParts > BUDGET.maxParts;
 		const overEmitters = activeEmitters + needEmitters > BUDGET.maxEmitters;
 		const overBeams = activeBeams + needBeams > BUDGET.maxBeams;
-		if (!overParts && !overEmitters && !overBeams) {
+		const overSprites = activeSprites + needSprites > BUDGET.maxSprites;
+		if (!overParts && !overEmitters && !overBeams && !overSprites) {
 			break;
 		}
 		const victim = activeEffects.find(
-			(e) => (overParts && e.parts > 0) || (overEmitters && e.emitters > 0) || (overBeams && e.beams > 0),
+			(e) =>
+				(overParts && e.parts > 0) ||
+				(overEmitters && e.emitters > 0) ||
+				(overBeams && e.beams > 0) ||
+				(overSprites && e.sprites > 0),
 		);
 		if (victim === undefined) {
 			break;
@@ -198,12 +209,14 @@ export function registerEffect(cost: EffectCost, onCleanup: (evicted: boolean) =
 		parts: needParts,
 		emitters: needEmitters,
 		beams: needBeams,
+		sprites: needSprites,
 		alive: true,
 		onCleanup,
 	};
 	activeParts += needParts;
 	activeEmitters += needEmitters;
 	activeBeams += needBeams;
+	activeSprites += needSprites;
 	activeEffects.push(entry);
 
 	return {

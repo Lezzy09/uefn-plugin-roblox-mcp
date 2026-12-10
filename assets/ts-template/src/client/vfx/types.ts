@@ -7,6 +7,7 @@ export interface Budget {
 	maxParts: number;
 	maxEmitters: number;
 	maxBeams: number;
+	maxSprites: number;
 }
 
 export interface Timeline {

@@ -1,6 +1,7 @@
 import { Players } from "@rbxts/services";
 import { AbilityId } from "shared/abilities";
 import { clientNet } from "shared/net";
+import { preloadTextures } from "../vfx";
 import * as dragon from "./dragon";
 import { notifyAbilityUsed, startInput } from "./input";
 import * as thunder from "./thunder";
@@ -24,6 +25,7 @@ export function start(): void {
 	}
 	started = true;
 
+	preloadTextures();
 	startInput();
 	clientNet.on("abilityUsed", handleAbilityUsed);
 }
