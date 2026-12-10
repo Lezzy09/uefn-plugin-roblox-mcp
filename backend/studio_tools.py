@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from typing import Any, Callable
 
 from . import studio_history, studio_install
@@ -171,6 +172,22 @@ def build_status() -> dict[str, Any]:
     return out
 
 
+PLAY_WAIT_S = 60.0
+
+
+def _wait_for_play(running: bool) -> dict[str, Any]:
+    deadline = time.monotonic() + PLAY_WAIT_S
+    while True:
+        rows = hub().sessions()
+        live = {r["context"] for r in rows} & {"server", "client"}
+        if live == ({"server", "client"} if running else set()):
+            return {"playing": running, "sessions": rows}
+        if time.monotonic() > deadline:
+            want = "start" if running else "stop"
+            raise HubError(f"The playtest did not {want} within {PLAY_WAIT_S:g} s. Look at Studio: a dialog may be open.")
+        time.sleep(0.1)
+
+
 # -- tools ----------------------------------------------------------------------------------
 
 
@@ -317,6 +334,21 @@ def register_tools(api: Any) -> None:
         def go() -> Any:
             wait = max(1, min(int(timeout), 300))
             return ask("run", {"code": code, "timeout": wait}, context, session, wait + 10.0)
+
+        return _answer(go)
+
+    @tool("roblox_studio_playtest")
+    def roblox_studio_playtest(action: str, session: str = "") -> str:
+        """action="start" plays the open place with one player and waits until it runs; "stop" ends it. While it runs, use context="server" or "client" in the other tools."""
+
+        def go() -> Any:
+            if action == "start":
+                ask("play_start", {}, "edit", session)
+                return _wait_for_play(True)
+            if action == "stop":
+                ask("play_stop", {}, "server", session)
+                return _wait_for_play(False)
+            raise HubError('action is "start" or "stop"')
 
         return _answer(go)
 

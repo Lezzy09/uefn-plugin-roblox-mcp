@@ -28,6 +28,7 @@ Optional: Settings → Roblox → Open Cloud API key (publish, assets, DataStore
 | `roblox_studio_edit` | Batched build / change, one undo step |
 | `roblox_studio_script_read` / `_script_edit` | Scripts |
 | `roblox_studio_run` / `_console` | Run code, read the output |
+| `roblox_studio_playtest` | Start / stop a playtest; server and client are then reachable too |
 | `roblox_status` | Official MCP ready-state |
 | `roblox_list_tools` | Live Studio tools + schemas |
 | `roblox_call` | One Studio tool (`studio_id` injected when unique) |

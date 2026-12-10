@@ -1,5 +1,6 @@
 import { expectOptionalNumber, expectString, fail, getContext } from "../context";
 import { encodeValue } from "../values";
+import { compile } from "./loader";
 
 const ChangeHistoryService = game.GetService("ChangeHistoryService");
 
@@ -8,69 +9,6 @@ const DEFAULT_TIMEOUT = 30;
 interface RunOutputEntry {
 	level: "output" | "warning";
 	text: string;
-}
-
-interface NativeRunHelpers {
-	wrap: (
-		record: (packed: PackedTuple) => void,
-		real: (...args: Array<unknown>) => void,
-	) => (...args: Array<unknown>) => void;
-	xpcallPack: (fn: LoadedChunk, errHandler: (err: unknown) => string) => PackedTuple;
-}
-
-// Built with loadstring so varargs and multi-returns preserve nil holes and trailing nils natively.
-const NATIVE_HELPERS_CHUNK =
-	"return {\n" +
-	"\twrap = function(record, real)\n" +
-	"\t\treturn function(...)\n" +
-	"\t\t\tlocal packed = table.pack(...)\n" +
-	"\t\t\trecord(packed)\n" +
-	"\t\t\treturn real(...)\n" +
-	"\t\tend\n" +
-	"\tend,\n" +
-	"\txpcallPack = function(fn, errHandler)\n" +
-	"\t\treturn table.pack(xpcall(fn, errHandler))\n" +
-	"\tend,\n" +
-	"}";
-
-let cachedHelpers: NativeRunHelpers | undefined;
-let helpersInitialized = false;
-
-function getNativeHelpers(): NativeRunHelpers | undefined {
-	if (!helpersInitialized) {
-		helpersInitialized = true;
-		const [loader] = loadstring(NATIVE_HELPERS_CHUNK, "=ducky_run_helpers");
-		if (loader !== undefined) {
-			const [ok, result] = pcall(() => loader());
-			if (ok && typeIs(result, "table")) {
-				cachedHelpers = result as NativeRunHelpers;
-			}
-		}
-	}
-	return cachedHelpers;
-}
-
-function wrapOutputFn(
-	record: (packed: PackedTuple) => void,
-	real: (...args: Array<unknown>) => void,
-): (...args: Array<unknown>) => void {
-	const helpers = getNativeHelpers();
-	if (helpers !== undefined) {
-		return helpers.wrap(record, real);
-	}
-	return (...args: Array<unknown>) => {
-		const packed = table.pack(...args);
-		record(packed);
-		real(...args);
-	};
-}
-
-function callPacked(fn: LoadedChunk, errHandler: (err: unknown) => string): PackedTuple {
-	const helpers = getNativeHelpers();
-	if (helpers !== undefined) {
-		return helpers.xpcallPack(fn, errHandler);
-	}
-	return table.pack(...xpcall(fn, errHandler));
 }
 
 function formatPackedArgs(packed: PackedTuple): string {
@@ -93,36 +31,15 @@ export function createRunHandler(pluginRef: Plugin) {
 			fail(`Expected "timeout" to be greater than 0, got ${timeout}.`);
 		}
 
-		const [fn, compileErr] = loadstring(code, "=ducky_run");
-		if (fn === undefined) {
-			fail(`Compile error: ${tostring(compileErr)}`);
-		}
+		const runner = compile(code);
 
 		const output: Array<RunOutputEntry> = [];
-		const capturedPrint = wrapOutputFn((packed) => {
+		const recordPrint = (packed: PackedTuple) => {
 			output.push({ level: "output", text: formatPackedArgs(packed) });
-		}, print);
-		const capturedWarn = wrapOutputFn((packed) => {
-			output.push({ level: "warning", text: formatPackedArgs(packed) });
-		}, warn);
-
-		const baseEnv = getfenv(fn);
-		const env: Record<string, unknown> = {
-			print: capturedPrint,
-			warn: capturedWarn,
 		};
-		if (baseEnv["plugin"] === undefined) {
-			env["plugin"] = pluginRef;
-		}
-		setmetatable(env, {
-			__index: (_self, key) => {
-				if (key !== undefined) {
-					return baseEnv[key as string];
-				}
-				return undefined;
-			},
-		});
-		setfenv(fn, env);
+		const recordWarn = (packed: PackedTuple) => {
+			output.push({ level: "warning", text: formatPackedArgs(packed) });
+		};
 
 		const inEdit = getContext() === "edit";
 		let recording: string | undefined;
@@ -144,7 +61,7 @@ export function createRunHandler(pluginRef: Plugin) {
 		let timerThread: thread | undefined;
 
 		workerThread = task.spawn(() => {
-			const packed = callPacked(fn, (err: unknown) => {
+			const packed = runner(recordPrint, recordWarn, pluginRef, (err: unknown) => {
 				const errStr = tostring(err);
 				if (string.find(errStr, "ducky_run:", 1, true)[0] !== undefined) {
 					return errStr;

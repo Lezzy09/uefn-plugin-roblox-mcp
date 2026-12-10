@@ -1,6 +1,6 @@
 ---
 name: roblox
-description: "Control Roblox Studio through the ROBLOX MCP plugin: roblox_studio_* tools (tree, inspect, batched edit, scripts, run, console) first; roblox_list_tools and roblox_call reach Roblox's official MCP for playtest, input and generated assets; Open Cloud tools (publish, assets, DataStores) need an API key. Use for Roblox, Luau, Studio or Open Cloud work."
+description: "Control Roblox Studio through the ROBLOX MCP plugin: roblox_studio_* tools (tree, inspect, batched edit, scripts, run, console, playtest) first; roblox_list_tools and roblox_call reach Roblox's official MCP for player input, screenshots and generated assets; Open Cloud tools (publish, assets, DataStores) need an API key. Use for Roblox, Luau, Studio or Open Cloud work."
 license: MIT
 metadata:
   label: ROBLOX MCP
@@ -20,7 +20,7 @@ You control **Roblox Studio** through the **ROBLOX MCP** Store plugin.
 Read `studio_link` before the first edit. If `state` is `not_installed`, ask the
 person, then `roblox_studio_setup`; they restart Studio once.
 
-The official MCP is the fallback and has playtest control, input and asset
+The official MCP is the fallback and has player input, screenshots and asset
 generation. Its tools are reached with `roblox_list_tools` + `roblox_call`, not as
 separate `roblox__*` entries. Open Cloud is `roblox_cloud_*`. File hops to UEFN
 use `roblox_bridge_*` then UEFN `import_asset`.

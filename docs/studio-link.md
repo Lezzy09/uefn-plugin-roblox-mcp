@@ -113,6 +113,10 @@ When writing, a plain string is accepted for an enum property (`"Wood"`).
 | `edit` | `label`, `operations` | `{applied, results}` |
 | `run` | `code`, `timeout`=30 | `{returned:[values], output:[{level,text}], seconds}` |
 | `console` | `after`=0, `limit`=100 (max 500), `level`? | `{entries:[{seq,level,text,time}], last_seq}`; level is output, info, warning or error |
+| `play_start` (edit) | - | `{starting:true}`; the playtest's server and client then connect as sessions |
+| `play_stop` (server) | - | `{stopping:true}`; those sessions then close |
+
+`loadstring` is off in a playtest, so `run` requires a temporary ModuleScript there.
 
 `edit` operations, applied in order:
 

@@ -1,5 +1,5 @@
 <roblox version="4">
-<Item class="Script" referent="RBX18"><Properties><string name="Name">DuckyStudio</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="Script" referent="RBX20"><Properties><string name="Name">DuckyStudio</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.include.RuntimeLib)
 --/ &lt;reference types="@rbxts/types/plugin" /&gt;
 local _config = TS.import(script, script, "config")
@@ -465,12 +465,15 @@ return {
 	StudioLink = StudioLink,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX14"><Properties><string name="Name">methods</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX16"><Properties><string name="Name">methods</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local handleConsole = TS.import(script, script, "console").handleConsole
 local handleEdit = TS.import(script, script, "edit").handleEdit
 local handleInspect = TS.import(script, script, "inspect").handleInspect
 local handlePing = TS.import(script, script, "ping").handlePing
+local _play = TS.import(script, script, "play")
+local handlePlayStart = _play.handlePlayStart
+local handlePlayStop = _play.handlePlayStop
 local createRunHandler = TS.import(script, script, "run").createRunHandler
 local _scripts = TS.import(script, script, "scripts")
 local handleScriptRead = _scripts.handleScriptRead
@@ -488,6 +491,8 @@ local function createMethodRegistry(pluginRef)
 		edit = handleEdit,
 		run = createRunHandler(pluginRef),
 		console = handleConsole,
+		play_start = handlePlayStart,
+		play_stop = handlePlayStop,
 	}
 end
 return {
@@ -998,7 +1003,68 @@ return {
 	handleInspect = handleInspect,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX9"><Properties><string name="Name">ping</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX9"><Properties><string name="Name">loader</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local fail = TS.import(script, script.Parent.Parent, "context").fail
+local LogService = game:GetService("LogService")
+--* A chunk that takes its own print and warn, and returns `table.pack(xpcall(chunk))`. 
+local HEAD = "return function(__print, __warn, plugin, __onError) " .. "local function __wrap(record, real) return function(...) record(table.pack(...)) return real(...) end end " .. "local print, warn = __wrap(__print, print), __wrap(__warn, warn) " .. "return table.pack(xpcall(function(...) "
+local TAIL = "\nend, __onError)) end"
+local loadstringWorks = pcall(function()
+	return loadstring("return 1")
+end)
+--[[
+	*
+	 * Compile `code`. Everything before it stays on its first line, so line numbers in errors are the
+	 * agent's own. During a playtest loadstring is off, so the chunk is required as a ModuleScript.
+	 
+]]
+local compileAsModule
+local function compile(code)
+	if not loadstringWorks then
+		return compileAsModule(code)
+	end
+	-- Alone first: its error text is the agent's own, without our wrapper in it.
+	local alone, aloneErr = loadstring(code, "=ducky_run")
+	local wrapped, wrapErr = loadstring(HEAD .. code .. TAIL, "=ducky_run")
+	if alone == nil or wrapped == nil then
+		local _condition = aloneErr
+		if _condition == nil then
+			_condition = wrapErr
+		end
+		fail(`Compile error: {tostring(_condition)}`)
+	end
+	local runner = wrapped()
+	return runner
+end
+function compileAsModule(code)
+	local module = Instance.new("ModuleScript")
+	module.Name = "ducky_run"
+	module.Source = HEAD .. code .. TAIL
+	-- require() hides a syntax error behind a general message; the real one goes to the log.
+	local logged = ""
+	local listening = LogService.MessageOut:Connect(function(text, kind)
+		if logged == "" and kind == Enum.MessageType.MessageError and (string.find(text, "ducky_run:", 1, true)) ~= nil then
+			logged = text
+		end
+	end)
+	local ok, result = pcall(function()
+		return require(module)
+	end)
+	if not ok then
+		task.wait(0.1)
+	end
+	listening:Disconnect()
+	if not ok then
+		fail(`Compile error: {if logged ~= "" then logged else tostring(result)}`)
+	end
+	return result
+end
+return {
+	compile = compile,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX10"><Properties><string name="Name">ping</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local getPlaceInfo = TS.import(script, script.Parent.Parent, "context").getPlaceInfo
 local function handlePing(_params)
@@ -1008,7 +1074,53 @@ return {
 	handlePing = handlePing,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX10"><Properties><string name="Name">run</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX11"><Properties><string name="Name">play</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local fail = _context.fail
+local getContext = _context.getContext
+local StudioTestService = game:GetService("StudioTestService")
+--* Start Play (one player). The call that starts it lasts as long as the playtest, so it gets its own thread. 
+local function handlePlayStart()
+	if getContext() ~= "edit" then
+		fail("A playtest is started from the edit session.")
+	end
+	local failure
+	task.spawn(function()
+		local ok, err = pcall(function()
+			return StudioTestService:ExecutePlayModeAsync({})
+		end)
+		if not ok then
+			failure = tostring(err)
+		end
+	end)
+	-- A refusal (a playtest is already running) comes back at once.
+	task.wait(0.2)
+	if failure ~= nil then
+		fail(`Studio did not start the playtest: {failure}`)
+	end
+	return {
+		starting = true,
+	}
+end
+local function handlePlayStop()
+	if getContext() ~= "server" then
+		fail("A playtest is stopped from its server session.")
+	end
+	-- Deferred: ending the test closes this connection, and the reply has to leave first.
+	task.delay(0.2, function()
+		return StudioTestService:EndTest("stopped by Ducky")
+	end)
+	return {
+		stopping = true,
+	}
+end
+return {
+	handlePlayStart = handlePlayStart,
+	handlePlayStop = handlePlayStop,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX12"><Properties><string name="Name">run</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectOptionalNumber = _context.expectOptionalNumber
@@ -1016,46 +1128,9 @@ local expectString = _context.expectString
 local fail = _context.fail
 local getContext = _context.getContext
 local encodeValue = TS.import(script, script.Parent.Parent, "values").encodeValue
+local compile = TS.import(script, script.Parent, "loader").compile
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local DEFAULT_TIMEOUT = 30
--- Built with loadstring so varargs and multi-returns preserve nil holes and trailing nils natively.
-local NATIVE_HELPERS_CHUNK = "return {\n" .. "\twrap = function(record, real)\n" .. "\t\treturn function(...)\n" .. "\t\t\tlocal packed = table.pack(...)\n" .. "\t\t\trecord(packed)\n" .. "\t\t\treturn real(...)\n" .. "\t\tend\n" .. "\tend,\n" .. "\txpcallPack = function(fn, errHandler)\n" .. "\t\treturn table.pack(xpcall(fn, errHandler))\n" .. "\tend,\n" .. "}"
-local cachedHelpers
-local helpersInitialized = false
-local function getNativeHelpers()
-	if not helpersInitialized then
-		helpersInitialized = true
-		local loader = loadstring(NATIVE_HELPERS_CHUNK, "=ducky_run_helpers")
-		if loader ~= nil then
-			local ok, result = pcall(function()
-				return loader()
-			end)
-			if ok and type(result) == "table" then
-				cachedHelpers = result
-			end
-		end
-	end
-	return cachedHelpers
-end
-local function wrapOutputFn(record, real)
-	local helpers = getNativeHelpers()
-	if helpers ~= nil then
-		return helpers.wrap(record, real)
-	end
-	return function(...)
-		local args = { ... }
-		local packed = table.pack(unpack(args))
-		record(packed)
-		real(unpack(args))
-	end
-end
-local function callPacked(fn, errHandler)
-	local helpers = getNativeHelpers()
-	if helpers ~= nil then
-		return helpers.xpcallPack(fn, errHandler)
-	end
-	return table.pack(unpack({ xpcall(fn, errHandler) }))
-end
 local function formatPackedArgs(packed)
 	if packed.n == 0 then
 		return ""
@@ -1087,42 +1162,22 @@ local function createRunHandler(pluginRef)
 		if timeout &lt;= 0 then
 			fail(`Expected "timeout" to be greater than 0, got {timeout}.`)
 		end
-		local fn, compileErr = loadstring(code, "=ducky_run")
-		if fn == nil then
-			fail(`Compile error: {tostring(compileErr)}`)
-		end
+		local runner = compile(code)
 		local output = {}
-		local capturedPrint = wrapOutputFn(function(packed)
+		local recordPrint = function(packed)
 			local _arg0 = {
 				level = "output",
 				text = formatPackedArgs(packed),
 			}
 			table.insert(output, _arg0)
-		end, print)
-		local capturedWarn = wrapOutputFn(function(packed)
+		end
+		local recordWarn = function(packed)
 			local _arg0 = {
 				level = "warning",
 				text = formatPackedArgs(packed),
 			}
 			table.insert(output, _arg0)
-		end, warn)
-		local baseEnv = getfenv(fn)
-		local env = {
-			print = capturedPrint,
-			warn = capturedWarn,
-		}
-		if baseEnv.plugin == nil then
-			env.plugin = pluginRef
 		end
-		setmetatable(env, {
-			__index = function(_self, key)
-				if key ~= nil then
-					return baseEnv[key]
-				end
-				return nil
-			end,
-		})
-		setfenv(fn, env)
 		local inEdit = getContext() == "edit"
 		local recording
 		if inEdit then
@@ -1140,7 +1195,7 @@ local function createRunHandler(pluginRef)
 		local workerThread
 		local timerThread
 		workerThread = task.spawn(function()
-			local packed = callPacked(fn, function(err)
+			local packed = runner(recordPrint, recordWarn, pluginRef, function(err)
 				local errStr = tostring(err)
 				if (string.find(errStr, "ducky_run:", 1, true)) ~= nil then
 					return errStr
@@ -1232,7 +1287,7 @@ return {
 	createRunHandler = createRunHandler,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX11"><Properties><string name="Name">scripts</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX13"><Properties><string name="Name">scripts</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectOptionalString = _context.expectOptionalString
@@ -1338,7 +1393,7 @@ return {
 	handleScriptWrite = handleScriptWrite,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX12"><Properties><string name="Name">selection</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX14"><Properties><string name="Name">selection</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local fail = _context.fail
@@ -1385,7 +1440,7 @@ return {
 	handleSelection = handleSelection,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX13"><Properties><string name="Name">tree</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX15"><Properties><string name="Name">tree</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectOptionalInteger = _context.expectOptionalInteger
@@ -1521,7 +1576,7 @@ return {
 }
 </ProtectedString></Properties></Item>
 </Item>
-<Item class="ModuleScript" referent="RBX15"><Properties><string name="Name">paths</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX17"><Properties><string name="Name">paths</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent, "context")
 local fail = _context.fail
@@ -1851,7 +1906,7 @@ return {
 	ROOT_SERVICES = ROOT_SERVICES,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX16"><Properties><string name="Name">properties</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX18"><Properties><string name="Name">properties</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local isRecord = TS.import(script, script.Parent, "context").isRecord
 local SKIP_DEFAULT_PROPERTIES = {
@@ -1964,7 +2019,7 @@ return {
 	writeProperty = writeProperty,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX17"><Properties><string name="Name">values</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX19"><Properties><string name="Name">values</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent, "context")
 local fail = _context.fail

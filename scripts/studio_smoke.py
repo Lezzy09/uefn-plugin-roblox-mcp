@@ -179,6 +179,32 @@ for _ in range(50):
     use("tree", depth=1)
 print(f"     50 reads: {(time.monotonic() - start) * 20:.1f} ms each")
 
+out = use("run", "--!strict\nlocal x = 1\nreturn x -- last")
+check("comments around the code", out["ok"] and out["returned"] == [1], out)
+
+out = use("playtest", "start")
+check("playtest starts", out["ok"], out)
+if not out["ok"]:
+    sys.exit("no playtest: stopping here")
+for side in ("server", "client"):
+    def there(name: str, *args: Any, **kw: Any) -> dict[str, Any]:
+        return json.loads(API.tools[f"roblox_studio_{name}"](*args, context=side, **kw))
+
+    out = there("run", "print('from', 'play') return game:GetService('RunService'):IsServer(), nil, workspace.Smoke.Floor")
+    check(f"{side}: run", out["ok"] and out["returned"][0] is (side == "server") and len(out["returned"]) == 3
+          and out["output"] == [{"level": "output", "text": "from play"}], out)
+    out = there("run", "local x = 1\nerror('boom')")
+    check(f"{side}: error line", not out["ok"] and ":2:" in out["error"] and "boom" in out["error"], out)
+    out = there("run", "local x = 1\nlocal = 2")
+    check(f"{side}: syntax error line", not out["ok"] and ":2:" in out["error"], out)
+    check(f"{side}: tree", there("tree", "Workspace", depth=1)["ok"])
+    check(f"{side}: console", any("from play" in e["text"] for e in there("console", limit=500)["entries"]))
+out = use("playtest", "start")
+check("second start is refused", not out["ok"], out)
+out = json.loads(API.tools["roblox_studio_playtest"]("stop"))
+check("playtest stops", out["ok"], out)
+check("edit still works after it", use("tree", depth=1)["ok"])
+
 use("edit", label="Smoke clean", operations=[{"op": "delete", "path": p} for p in
     ("Workspace.Many", "Workspace.Smoke", "ServerScriptService.SmokeScript")])
 studio_tools.stop_hub()

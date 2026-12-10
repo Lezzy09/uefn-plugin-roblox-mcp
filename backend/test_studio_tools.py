@@ -30,6 +30,10 @@ class FakeHub:
         self.calls.append((method, params, kw))
         if method == "ping":
             return {"place_id": 0, "place_name": "Place1"}
+        if method in ("play_start", "play_stop"):
+            play = [{"session": c, "context": c, "place_name": "Place1"} for c in ("server", "client")]
+            self.rows = self.rows[:1] + (play if method == "play_start" else [])
+            return {}
         if method == "script_read":
             return {"path": params["path"], "class": "Script", "source": self.source, "lines": 2}
         if method == "script_write":
@@ -152,6 +156,17 @@ def test_run_waits_longer_than_studio_does(kit) -> None:
     assert run("run", "return 1", context="server", timeout=60)["ok"]
     _, params, kw = hub.calls[0]
     assert params == {"code": "return 1", "timeout": 60} and kw["timeout"] > 60 and kw["context"] == "server"
+
+
+def test_playtest_starts_from_edit_and_stops_from_the_server(kit, monkeypatch) -> None:
+    hub, run = kit
+    assert run("playtest", "start")["playing"] is True
+    assert run("playtest", "stop")["playing"] is False
+    assert [(m, kw["context"]) for m, _, kw in hub.calls] == [("play_start", "edit"), ("play_stop", "server")]
+    assert run("playtest", "jump")["ok"] is False
+    monkeypatch.setattr(st, "PLAY_WAIT_S", 0.2)
+    monkeypatch.setattr(hub, "call", lambda *a, **k: {})
+    assert "did not start" in run("playtest", "start")["error"]
 
 
 def test_hub_errors_are_returned_as_text(kit) -> None:

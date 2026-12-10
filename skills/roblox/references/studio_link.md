@@ -56,6 +56,7 @@ measurements. `return` what you need to know.
 
 ## Playtest
 
-While a playtest runs, pass `context="server"` or `context="client"` to tree, inspect, run and
-console. Changes made there disappear when it stops. Starting and stopping a playtest is still the
-official MCP's `start_stop_play` (`roblox_call`).
+`roblox_studio_playtest("start")` waits until the game runs. Then pass `context="server"` or
+`context="client"` to tree, inspect, run and console: read `console` with `level="error"` on both
+sides. Changes made there disappear at `roblox_studio_playtest("stop")`. Always stop what you started.
+Keyboard, mouse and screenshots are still the official MCP's (`roblox_call`).

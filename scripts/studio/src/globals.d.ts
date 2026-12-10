@@ -3,8 +3,6 @@
 type LoadedChunk = (...args: Array<unknown>) => LuaTuple<Array<unknown>>;
 
 declare function loadstring(chunk: string, chunkname?: string): LuaTuple<[LoadedChunk | undefined, string | undefined]>;
-declare function setfenv(f: Callback | number, env: Record<string, unknown>): Callback | undefined;
-declare function getfenv(fn: Callback): Record<string, unknown>;
 
 interface PackedTuple {
 	n: number;
