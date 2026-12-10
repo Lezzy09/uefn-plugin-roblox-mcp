@@ -11,7 +11,11 @@ export type SfxName =
 	| "notification"
 	| "coin"
 	| "levelMax"
-	| "music";
+	| "music"
+	| "charge"
+	| "thunderHit"
+	| "fireWhoosh"
+	| "explosion";
 
 interface SoundDef {
 	readonly id: number;
@@ -35,6 +39,10 @@ const SOUNDS: Record<SfxName, SoundDef> = {
 	coin: { id: 12221967, volume: 0.5, pitch: 1.6, pitchJitter: 0.04, maxVoices: 8, minGap: 0.025 },
 	levelMax: { id: 12222253, volume: 0.65, pitch: 1, pitchJitter: 0, maxVoices: 2, minGap: 0.2 },
 	music: { id: 1842203247, volume: 0.3, pitch: 1, pitchJitter: 0, maxVoices: 1, minGap: 0 },
+	charge: { id: 9119100090, volume: 0.75, pitch: 1, pitchJitter: 0.03, maxVoices: 4, minGap: 0.08 },
+	thunderHit: { id: 9117982449, volume: 0.95, pitch: 0.8, pitchJitter: 0.04, maxVoices: 4, minGap: 0.08 },
+	fireWhoosh: { id: 9126229255, volume: 0.85, pitch: 1, pitchJitter: 0.05, maxVoices: 6, minGap: 0.06 },
+	explosion: { id: 9117982781, volume: 1, pitch: 1, pitchJitter: 0.04, maxVoices: 4, minGap: 0.08 },
 };
 
 export interface PlaySfxOptions {
@@ -288,6 +296,10 @@ export function initSfx(): void {
 		"coin",
 		"levelMax",
 		"music",
+		"charge",
+		"thunderHit",
+		"fireWhoosh",
+		"explosion",
 	];
 	for (const name of names) {
 		const group = name === "music" ? musicGroup : effectsGroup;

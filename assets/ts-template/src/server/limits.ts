@@ -1,6 +1,6 @@
 import { Players } from "@rbxts/services";
 
-export type RateLimitKey = "buyUpgrade" | "saveSettings" | "getState";
+export type RateLimitKey = "buyUpgrade" | "saveSettings" | "getState" | "useAbility";
 
 interface BucketConfig {
 	readonly capacity: number;
@@ -16,6 +16,7 @@ const BUCKET_CONFIGS: Record<RateLimitKey, BucketConfig> = {
 	buyUpgrade: { capacity: 6, refillPerSecond: 3 },
 	saveSettings: { capacity: 8, refillPerSecond: 4 },
 	getState: { capacity: 6, refillPerSecond: 2 },
+	useAbility: { capacity: 4, refillPerSecond: 2 },
 };
 
 const playerBuckets = new Map<Player, Map<RateLimitKey, BucketState>>();

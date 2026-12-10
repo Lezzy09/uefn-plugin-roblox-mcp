@@ -1,4 +1,5 @@
 import React from "@rbxts/react";
+import { AbilityButtons } from "../../abilities/input";
 import { Hud } from "./Hud";
 import { Loading } from "./Loading";
 import { Settings } from "./Settings";
@@ -9,6 +10,7 @@ export function App() {
 	return (
 		<React.Fragment>
 			<Hud />
+			<AbilityButtons />
 			<Shop />
 			<Settings />
 			<Toasts />

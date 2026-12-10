@@ -1,0 +1,125 @@
+import { Players, UserInputService, Workspace } from "@rbxts/services";
+import { AbilityId, findAbility } from "shared/abilities";
+import { clientNet } from "shared/net";
+import { getStoreState } from "../store";
+import { getInputType } from "../ui/hooks/useInputType";
+
+const SEND_DEBOUNCE = 0.25;
+const AIM_RAY_DISTANCE = 260;
+
+const cooldownEnds = new Map<AbilityId, number>();
+const lastSentAt = new Map<AbilityId, number>();
+const listeners = new Set<() => void>();
+
+function emit(): void {
+	listeners.forEach((listener) => listener());
+}
+
+export function notifyAbilityUsed(id: AbilityId): void {
+	const ability = findAbility(id);
+	if (ability === undefined) {
+		return;
+	}
+	cooldownEnds.set(id, os.clock() + ability.cooldown);
+	emit();
+}
+
+export function getCooldownEnd(id: AbilityId): number {
+	return cooldownEnds.get(id) ?? 0;
+}
+
+export function isOnCooldown(id: AbilityId): boolean {
+	return os.clock() < getCooldownEnd(id);
+}
+
+export function subscribeCooldowns(listener: () => void): () => void {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+}
+
+function buildAimFilter(): Array<Instance> {
+	const excluded: Array<Instance> = [];
+	for (const player of Players.GetPlayers()) {
+		if (player.Character !== undefined) {
+			excluded.push(player.Character);
+		}
+	}
+	const vfxFolder = Workspace.FindFirstChild("VFX");
+	if (vfxFolder !== undefined) {
+		excluded.push(vfxFolder);
+	}
+	return excluded;
+}
+
+function computeAim(root: BasePart, range: number): Vector3 {
+	if (range <= 0) {
+		return root.Position;
+	}
+
+	const camera = Workspace.CurrentCamera;
+	if (camera !== undefined) {
+		const rayOrigin =
+			getInputType() === "mouse"
+				? UserInputService.GetMouseLocation()
+				: camera.ViewportSize.mul(0.5);
+		const unitRay = camera.ViewportPointToRay(rayOrigin.X, rayOrigin.Y);
+
+		const params = new RaycastParams();
+		params.FilterType = Enum.RaycastFilterType.Exclude;
+		params.FilterDescendantsInstances = buildAimFilter();
+
+		const hit = Workspace.Raycast(unitRay.Origin, unitRay.Direction.mul(AIM_RAY_DISTANCE), params);
+		if (hit !== undefined) {
+			return hit.Position;
+		}
+
+		const flatLook = new Vector3(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z);
+		if (flatLook.Magnitude > 0.05) {
+			return root.Position.add(flatLook.Unit.mul(range * 0.75));
+		}
+	}
+
+	const flatRoot = new Vector3(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z);
+	const dir = flatRoot.Magnitude > 0.05 ? flatRoot.Unit : new Vector3(0, 0, -1);
+	return root.Position.add(dir.mul(range * 0.75));
+}
+
+export function triggerAbility(id: AbilityId): void {
+	const store = getStoreState();
+	if (!store.loaded || store.openScreen !== undefined) {
+		return;
+	}
+
+	const ability = findAbility(id);
+	if (ability === undefined) {
+		return;
+	}
+
+	const now = os.clock();
+	if (now < getCooldownEnd(id)) {
+		return;
+	}
+	const prevSent = lastSentAt.get(id);
+	if (prevSent !== undefined && now - prevSent < SEND_DEBOUNCE) {
+		return;
+	}
+
+	const character = Players.LocalPlayer.Character;
+	if (character === undefined) {
+		return;
+	}
+	const humanoid = character.FindFirstChildOfClass("Humanoid");
+	if (humanoid === undefined || humanoid.Health <= 0) {
+		return;
+	}
+	const root = character.FindFirstChild("HumanoidRootPart");
+	if (root === undefined || !root.IsA("BasePart")) {
+		return;
+	}
+
+	lastSentAt.set(id, now);
+	const aim = computeAim(root, ability.range);
+	clientNet.send("useAbility", id, aim);
+}

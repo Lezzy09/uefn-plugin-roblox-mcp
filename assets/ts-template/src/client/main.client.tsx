@@ -1,6 +1,7 @@
 import React from "@rbxts/react";
 import { createRoot } from "@rbxts/react-roblox";
 import { Players, UserInputService } from "@rbxts/services";
+import { start as startAbilities } from "./abilities/main";
 import { initCoinFx } from "./fx/motion";
 import { initSfx, startMusic } from "./fx/sfx";
 import { startStore, toggleScreen } from "./store";
@@ -64,6 +65,7 @@ initSfx();
 startMusic();
 initCoinFx(playerGui);
 startStore();
+startAbilities();
 
 // Global shortcuts: B (keyboard) and Y (gamepad) toggle Shop. E, Tab, and Escape are never bound.
 UserInputService.InputBegan.Connect((input, gameProcessed) => {

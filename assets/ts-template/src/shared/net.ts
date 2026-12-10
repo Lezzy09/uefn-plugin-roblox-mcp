@@ -1,20 +1,24 @@
 import { ReplicatedStorage, RunService } from "@rbxts/services";
+import { AbilityId } from "./abilities";
 import { PlayerState, Settings } from "./state";
 
 export type BuyResult = { ok: true; state: PlayerState } | { ok: false; reason: "notEnough" | "max" | "tryAgain" };
 export type NoticeKind = "info" | "success" | "error";
 
-/** Server -> one client. */
+/** Server -> one client (or all clients via sendAll). */
 export interface ServerEvents {
 	stateChanged: (state: PlayerState) => void;
 	notice: (kind: NoticeKind, text: string) => void;
 	/** A coin this player picked up: where, and how much it gave. */
 	coinCollected: (position: Vector3, amount: number) => void;
+	/** Broadcast when any player uses an ability; every client draws the VFX. */
+	abilityUsed: (caster: Player, id: AbilityId, origin: CFrame, aim: Vector3) => void;
 }
 
 /** Client -> server, no answer. The server checks every argument: a cheater can send anything. */
 export interface ClientEvents {
 	saveSettings: (settings: Settings) => void;
+	useAbility: (id: string, aim: Vector3) => void;
 }
 
 /** Client asks, server answers. */
@@ -57,7 +61,9 @@ export const serverNet = {
 			"stateChanged",
 			"notice",
 			"coinCollected",
+			"abilityUsed",
 			"saveSettings",
+			"useAbility",
 		];
 		const calls: Array<keyof ClientCalls> = ["getState", "buyUpgrade"];
 		events.forEach((name) => event(name));
@@ -65,6 +71,9 @@ export const serverNet = {
 	},
 	send<K extends keyof ServerEvents>(player: Player, name: K, ...args: Parameters<ServerEvents[K]>): void {
 		event(name).FireClient(player, ...(args as unknown[]));
+	},
+	sendAll<K extends keyof ServerEvents>(name: K, ...args: Parameters<ServerEvents[K]>): void {
+		event(name).FireAllClients(...(args as unknown[]));
 	},
 	on<K extends keyof ClientEvents>(
 		name: K,

@@ -1,4 +1,5 @@
 import { serverNet } from "shared/net";
+import * as abilities from "./abilities";
 import * as character from "./character";
 import * as coins from "./coins";
 import * as data from "./data";
@@ -15,3 +16,4 @@ character.start();
 economy.start();
 data.start();
 coins.start();
+abilities.start();

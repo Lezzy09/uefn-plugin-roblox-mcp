@@ -36,6 +36,24 @@ tag (`CoinSpawn` marks where coins appear).
 | Restyle everything | `client/ui/theme.ts` |
 | Add a window | `client/ui/screens/`, from `Window`, `Button` and the other components |
 | Add a sound | `roblox_sound_search`, then one row in `client/fx/sfx.ts` |
+| Add an attack or spell | `shared/abilities.ts` (id, cooldown, range), then `client/abilities/<id>.ts` with `play(caster, origin, aim)`, wired in `client/abilities/main.ts` |
+| Make an effect | Only from `client/vfx` (see below) |
+
+## Effects (VFX)
+
+`client/vfx` is the only way to draw effects. Every client draws them, after the server sends `abilityUsed`;
+the server only checks the cooldown, the range and that the player is alive.
+
+- Timing: `timeline([[0, charge], [0.5, hit]])`. Anticipation, a short pause, a violent hit, a long fade.
+- Particles: `burst(kind, at)` (fire, sparks, embers, smoke, flash, dust, electric), `aura(kind, part)`.
+- Lines: `bolt(from, to)`, `arcs(part, seconds)`.
+- Shapes: `dome`, `shockwave`, `fireRing`, `groundSpikes`, `orb` (a moving glowing ball, for projectiles).
+- Ground: `crater`, `debris`, `groundBelow`.
+- Screen: `shake`, `fovPunch`, `screenTint`, `speedLines`, `lightPulse`. They do nothing when motion is reduced.
+- Colours: a palette from light to dark, `["#FFF6D0", "#FF9A1F", "#D63A12"]`. The hit point is white-hot,
+  the rim is the darkest colour.
+- Budget: `BUDGET` caps parts, emitters and beams. Over it, the oldest effect that frees the missing kind stops.
+- Check in Studio on a dark scene, frame by frame. A look you have not seen is not done.
 
 ## Rules
 
