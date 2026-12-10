@@ -1,4 +1,5 @@
 import { RunService, Workspace } from "@rbxts/services";
+import { play as playAnim } from "../anim";
 import { playSfxAt } from "../fx/sfx";
 import {
 	aura,
@@ -22,6 +23,7 @@ import {
 	StripHandle,
 	timeline,
 } from "../vfx";
+import { DRAGON_CLIP } from "./poses";
 import { getCasterRig, isLivePart, resolveGround } from "./rig";
 
 const DRAGON_CORE: Palette = ["#FFFFFF", "#FFF29C", "#FF9A1F"];
@@ -158,6 +160,11 @@ function retireSegment(seg: BodySegment): void {
 }
 
 export function play(caster: Player, origin: CFrame, aim: Vector3): void {
+	const character = caster.Character;
+	if (character !== undefined) {
+		playAnim(character, DRAGON_CLIP);
+	}
+
 	const startGround = resolveGround(origin.Position, origin.Position.Y - 3);
 	const impactPos = resolveGround(aim, startGround.Y);
 

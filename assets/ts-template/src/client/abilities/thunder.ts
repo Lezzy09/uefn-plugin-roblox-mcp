@@ -1,3 +1,4 @@
+import { play as playAnim } from "../anim";
 import { playSfxAt } from "../fx/sfx";
 import {
 	arcs,
@@ -19,6 +20,7 @@ import {
 	strip,
 	timeline,
 } from "../vfx";
+import { THUNDER_CLIP } from "./poses";
 import { getCasterRig, isLivePart, resolveGround } from "./rig";
 
 const THUNDER_CORE: Palette = ["#FFFFFF", "#FFF4B8", "#FFB830", "#E85D1A"];
@@ -38,6 +40,11 @@ function ringPoint(center: Vector3, radius: number, angle: number, yOffset: numb
 }
 
 export function play(caster: Player, origin: CFrame, aim: Vector3): void {
+	const character = caster.Character;
+	if (character !== undefined) {
+		playAnim(character, THUNDER_CLIP);
+	}
+
 	const hitPos = resolveGround(aim, origin.Position.Y - 3);
 	const skyPos = hitPos.add(new Vector3(0, 60, 0));
 	const activeAuras: Array<LiveAura> = [];

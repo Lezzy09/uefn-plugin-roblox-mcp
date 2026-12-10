@@ -37,6 +37,7 @@ tag (`CoinSpawn` marks where coins appear).
 | Add a window | `client/ui/screens/`, from `Window`, `Button` and the other components |
 | Add a sound | `roblox_sound_search`, then one row in `client/fx/sfx.ts` |
 | Add an attack or spell | `shared/abilities.ts` (id, cooldown, range), then `client/abilities/<id>.ts` with `play(caster, origin, aim)`, wired in `client/abilities/main.ts` |
+| Animate a character (attack pose, emote) | `client/abilities/poses.ts`: a `Clip` of timed poses, played with `play(character, clip)` from `client/anim`. No upload, works on R6 and R15 |
 | Make an effect | Only from `client/vfx` (see below) |
 
 ## Effects (VFX)
@@ -52,6 +53,11 @@ the server only checks the cooldown, the range and that the player is alive.
 - Drawn textures: `sprite(name, at)` (faces the camera, plays a flipbook), `groundSprite`, `strip(name, from, to)`.
   Names come from `vfx/textures.ts`: images baked into the code, no upload. They show on ImageLabel and Decal only,
   never on ParticleEmitter, Beam or Trail (those keep `rbxasset://` textures).
+- Character poses: `play(character, clip)` from `client/anim`. A clip is a list of `{ at, pose, ease }` keys; a pose
+  sets `pitch`, `yaw`, `roll` in degrees per joint (`root`, `waist`, `neck`, shoulders, elbows, hips, knees) and can
+  lift the body with `root.pos` (studs). It blends over the default walk and idle, and fits both rigs: joints R6 lacks
+  (waist, elbows, knees) are skipped.
+  Time the snap keys to the effect (`THUNDER_CLIP` hits at 0.85 s, when the bolt lands).
 - Screen: `shake`, `fovPunch`, `screenTint`, `speedLines`, `lightPulse`. They do nothing when motion is reduced.
 - Colours: a palette from light to dark, `["#FFF6D0", "#FF9A1F", "#D63A12"]`. The hit point is white-hot,
   the rim is the darkest colour.
