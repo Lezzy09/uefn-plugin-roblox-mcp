@@ -1,5 +1,5 @@
 <roblox version="4">
-<Item class="Script" referent="RBX20"><Properties><string name="Name">DuckyStudio</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="Script" referent="RBX22"><Properties><string name="Name">DuckyStudio</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.include.RuntimeLib)
 --/ &lt;reference types="@rbxts/types/plugin" /&gt;
 local _config = TS.import(script, script, "config")
@@ -465,7 +465,7 @@ return {
 	StudioLink = StudioLink,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX16"><Properties><string name="Name">methods</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX18"><Properties><string name="Name">methods</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local handleConsole = TS.import(script, script, "console").handleConsole
 local handleEdit = TS.import(script, script, "edit").handleEdit
@@ -479,6 +479,8 @@ local _scripts = TS.import(script, script, "scripts")
 local handleScriptRead = _scripts.handleScriptRead
 local handleScriptWrite = _scripts.handleScriptWrite
 local handleSelection = TS.import(script, script, "selection").handleSelection
+local handleSounds = TS.import(script, script, "sounds").handleSounds
+local handleSync = TS.import(script, script, "sync").handleSync
 local handleTree = TS.import(script, script, "tree").handleTree
 local function createMethodRegistry(pluginRef)
 	return {
@@ -493,6 +495,8 @@ local function createMethodRegistry(pluginRef)
 		console = handleConsole,
 		play_start = handlePlayStart,
 		play_stop = handlePlayStop,
+		sync = handleSync,
+		sounds = handleSounds,
 	}
 end
 return {
@@ -1440,7 +1444,305 @@ return {
 	handleSelection = handleSelection,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX15"><Properties><string name="Name">tree</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX15"><Properties><string name="Name">sounds</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local expectOptionalInteger = _context.expectOptionalInteger
+local expectString = _context.expectString
+local fail = _context.fail
+local AssetService = game:GetService("AssetService")
+--* Uploaded by Roblox or licensed by Roblox for every experience. Other uploads may be copied from anywhere. 
+local SAFE_ARTISTS = { "Roblox", "Pro Sound Effects" }
+local function search(query, artist, music, maxSeconds)
+	local params = Instance.new("AudioSearchParams")
+	params.SearchKeyword = query
+	params.AudioSubType = if music then Enum.AudioSubType.Music else Enum.AudioSubType.SoundEffect
+	params.MinDuration = 0
+	params.MaxDuration = maxSeconds
+	if artist ~= nil then
+		params.Artist = artist
+	end
+	local ok, pages = pcall(function()
+		return AssetService:SearchAudio(params)
+	end)
+	if not ok then
+		fail(`Roblox's sound search failed: {tostring(pages)}`)
+	end
+	local rows = {}
+	for _, raw in pages:GetCurrentPage() do
+		local row = raw
+		if artist == nil or row.Artist == artist then
+			local _arg0 = {
+				id = tostring(row.Id),
+				title = row.Title,
+				artist = row.Artist,
+				seconds = row.Duration,
+			}
+			table.insert(rows, _arg0)
+		end
+	end
+	return rows
+end
+--* Keep the sounds that really load here, with their true length. 
+local function loadable(rows, limit)
+	local holder = Instance.new("Folder")
+	holder.Name = "DuckySoundCheck"
+	holder.Archivable = false
+	holder.Parent = game:GetService("SoundService")
+	-- ▼ ReadonlyArray.map ▼
+	local _newValue = table.create(#rows)
+	local _callback = function(row)
+		local sound = Instance.new("Sound")
+		sound.SoundId = `rbxassetid://{row.id}`
+		sound.Parent = holder
+		return sound
+	end
+	for _k, _v in rows do
+		_newValue[_k] = _callback(_v, _k - 1, rows)
+	end
+	-- ▲ ReadonlyArray.map ▲
+	local sounds = _newValue
+	local start = os.clock()
+	while true do
+		-- ▼ ReadonlyArray.some ▼
+		local _result = false
+		local _callback_1 = function(sound)
+			return not sound.IsLoaded
+		end
+		for _k, _v in sounds do
+			if _callback_1(_v, _k - 1, sounds) then
+				_result = true
+				break
+			end
+		end
+		-- ▲ ReadonlyArray.some ▲
+		local _condition = _result
+		if _condition then
+			_condition = os.clock() - start &lt; 4
+		end
+		if not _condition then
+			break
+		end
+		task.wait(0.05)
+	end
+	local out = {}
+	-- ▼ ReadonlyArray.forEach ▼
+	local _callback_1 = function(row, i)
+		if sounds[i + 1].IsLoaded and #out &lt; limit then
+			local _object = table.clone(row)
+			setmetatable(_object, nil)
+			_object.seconds = math.round(sounds[i + 1].TimeLength * 100) / 100
+			table.insert(out, _object)
+		end
+	end
+	for _k, _v in rows do
+		_callback_1(_v, _k - 1, rows)
+	end
+	-- ▲ ReadonlyArray.forEach ▲
+	holder:Destroy()
+	return out
+end
+local function handleSounds(params)
+	local query = expectString(params.query, "query")
+	local music = params.music == true
+	local limit = expectOptionalInteger(params.limit, "limit", 10, 1, 30)
+	local maxSeconds = expectOptionalInteger(params.max_seconds, "max_seconds", if music then 300 else 5, 1, 600)
+	local rows = {}
+	if music then
+		-- Music in this search is licensed by Roblox or released by its artist for experiences.
+		local _exp = search(query, nil, true, maxSeconds)
+		-- ▼ ReadonlyArray.forEach ▼
+		local _callback = function(row)
+			local _row = row
+			table.insert(rows, _row)
+			return #rows
+		end
+		for _k, _v in _exp do
+			_callback(_v, _k - 1, _exp)
+		end
+		-- ▲ ReadonlyArray.forEach ▲
+	else
+		for _, artist in SAFE_ARTISTS do
+			local _exp = search(query, artist, false, maxSeconds)
+			-- ▼ ReadonlyArray.forEach ▼
+			local _callback = function(row)
+				local _row = row
+				table.insert(rows, _row)
+				return #rows
+			end
+			for _k, _v in _exp do
+				_callback(_v, _k - 1, _exp)
+			end
+			-- ▲ ReadonlyArray.forEach ▲
+		end
+	end
+	local candidates = {}
+	for _, row in rows do
+		if #candidates &lt; limit * 2 then
+			table.insert(candidates, row)
+		end
+	end
+	return {
+		items = loadable(candidates, limit),
+	}
+end
+return {
+	handleSounds = handleSounds,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX16"><Properties><string name="Name">sync</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local expectString = _context.expectString
+local fail = _context.fail
+local getContext = _context.getContext
+local isArray = _context.isArray
+local isRecord = _context.isRecord
+local resolvePath = TS.import(script, script.Parent.Parent, "paths").resolvePath
+local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local OWNER = "DuckyProject"
+local CLASSES = {
+	["Folder"] = true,
+	["ModuleScript"] = true,
+	["Script"] = true,
+	["LocalScript"] = true,
+}
+local function classOf(node, where)
+	local className = expectString(node.c, `{where}.c`)
+	if not (CLASSES[className] ~= nil) then
+		fail(`Sync does not make {className} ({where}).`)
+	end
+	return className
+end
+--* Make `current` (or a new instance) match `node`. The caller parents a new one. 
+local function apply(node, name, current, counts)
+	local className = classOf(node, name)
+	local target = current
+	if target == nil or target.ClassName ~= className then
+		target = Instance.new(className)
+		target.Name = name
+		counts.created += 1
+	end
+	local source = node.s
+	if type(source) == "string" and className ~= "Folder" then
+		local holder = target
+		if holder.Source ~= source then
+			holder.Source = source
+			if target == current then
+				counts.updated += 1
+			end
+		elseif target == current then
+			counts.unchanged += 1
+		end
+	end
+	local wanted = if node.k ~= nil and isRecord(node.k) then node.k else {}
+	local kept = {}
+	for _, child in target:GetChildren() do
+		local spec = wanted[child.Name]
+		local _condition = spec == nil
+		if not _condition then
+			local _name = child.Name
+			_condition = kept[_name] ~= nil
+			if not _condition then
+				_condition = not isRecord(spec) or spec.c ~= child.ClassName
+			end
+		end
+		if _condition then
+			child.Parent = nil
+			counts.removed += 1
+		else
+			local _name = child.Name
+			kept[_name] = true
+			apply(spec, child.Name, child, counts)
+		end
+	end
+	for childName, spec in pairs(wanted) do
+		if not (kept[childName] ~= nil) then
+			if not isRecord(spec) then
+				fail(`Bad sync node "{childName}".`)
+			end
+			apply(spec, childName, nil, counts).Parent = target
+		end
+	end
+	return target
+end
+--* Check every root before changing anything. 
+local function readRoot(raw, project)
+	if not isRecord(raw) or not isArray(raw.path) or not isRecord(raw.node) or #raw.path &lt; 2 then
+		fail("Each sync root needs a path below a service, and a node.")
+	end
+	local path = raw.path
+	local name = expectString(path[#path], "root name")
+	local parentPath = {}
+	for i = 0, #path - 2 do
+		local _arg0 = expectString(path[i + 1], "root path")
+		table.insert(parentPath, _arg0)
+	end
+	local parent = resolvePath(parentPath, "root")
+	local current = parent:FindFirstChild(name)
+	if current ~= nil then
+		local owner = current:GetAttribute(OWNER)
+		if owner == nil then
+			fail(`{parent:GetFullName()}.{name} was not made by Ducky, so it is not replaced. Rename or delete it, then build again.`)
+		end
+		if owner ~= project then
+			fail(`This place holds the project "{tostring(owner)}". Open the place of "{project}", or delete {parent:GetFullName()}.{name} first.`)
+		end
+	end
+	return {
+		parent = parent,
+		name = name,
+		node = raw.node,
+		current = current,
+	}
+end
+local function handleSync(params)
+	if getContext() ~= "edit" then
+		fail("The build goes into the edit session. Stop the playtest first.")
+	end
+	local project = expectString(params.project, "project")
+	local rawRoots = params.roots
+	if not isArray(rawRoots) then
+		fail(`Expected "roots" to be an array.`)
+	end
+	local roots = {}
+	for i = 0, #rawRoots - 1 do
+		local _arg0 = readRoot(rawRoots[i + 1], project)
+		table.insert(roots, _arg0)
+	end
+	local recording = ChangeHistoryService:TryBeginRecording("DuckySync", `Build {project}`)
+	if recording == nil then
+		fail("Studio is busy with another change; try again")
+	end
+	local counts = {
+		created = 0,
+		updated = 0,
+		removed = 0,
+		unchanged = 0,
+	}
+	local ok, err = pcall(function()
+		for _, root in roots do
+			local made = apply(root.node, root.name, root.current, counts)
+			made:SetAttribute(OWNER, project)
+			if made ~= root.current then
+				if root.current ~= nil then
+					root.current.Parent = nil
+				end
+				made.Parent = root.parent
+			end
+		end
+	end)
+	ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
+	if not ok then
+		fail(`The build was only partly sent: {tostring(err)}. Build again.`)
+	end
+	return counts
+end
+return {
+	handleSync = handleSync,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX17"><Properties><string name="Name">tree</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectOptionalInteger = _context.expectOptionalInteger
@@ -1576,7 +1878,7 @@ return {
 }
 </ProtectedString></Properties></Item>
 </Item>
-<Item class="ModuleScript" referent="RBX17"><Properties><string name="Name">paths</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX19"><Properties><string name="Name">paths</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent, "context")
 local fail = _context.fail
@@ -1906,7 +2208,7 @@ return {
 	ROOT_SERVICES = ROOT_SERVICES,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX18"><Properties><string name="Name">properties</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX20"><Properties><string name="Name">properties</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local isRecord = TS.import(script, script.Parent, "context").isRecord
 local SKIP_DEFAULT_PROPERTIES = {
@@ -2019,7 +2321,7 @@ return {
 	writeProperty = writeProperty,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX19"><Properties><string name="Name">values</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX21"><Properties><string name="Name">values</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent, "context")
 local fail = _context.fail

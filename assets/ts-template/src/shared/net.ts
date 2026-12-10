@@ -23,8 +23,7 @@ export interface ClientCalls {
 	buyUpgrade: (id: string) => BuyResult;
 }
 
-type AnyFn = (...args: never[]) => unknown;
-type Untrusted<F extends AnyFn> = { [K in keyof Parameters<F>]: unknown };
+type Untrusted<Args extends unknown[]> = { [K in keyof Args]: unknown };
 
 const FOLDER = "Remotes";
 
@@ -69,13 +68,13 @@ export const serverNet = {
 	},
 	on<K extends keyof ClientEvents>(
 		name: K,
-		handler: (player: Player, ...args: Untrusted<ClientEvents[K]>) => void,
+		handler: (player: Player, ...args: Untrusted<Parameters<ClientEvents[K]>>) => void,
 	): RBXScriptConnection {
 		return event(name).OnServerEvent.Connect(handler as never);
 	},
 	answer<K extends keyof ClientCalls>(
 		name: K,
-		handler: (player: Player, ...args: Untrusted<ClientCalls[K]>) => ReturnType<ClientCalls[K]>,
+		handler: (player: Player, ...args: Untrusted<Parameters<ClientCalls[K]>>) => ReturnType<ClientCalls[K]>,
 	): void {
 		call(name).OnServerInvoke = handler as never;
 	},

@@ -117,7 +117,8 @@
         "roblox_studio_tree",
         "roblox_studio_inspect",
         "roblox_studio_script_read",
-        "roblox_studio_console"
+        "roblox_studio_console",
+        "roblox_sound_search"
       ]
     }
   },

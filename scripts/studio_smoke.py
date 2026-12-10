@@ -182,6 +182,38 @@ print(f"     50 reads: {(time.monotonic() - start) * 20:.1f} ms each")
 out = use("run", "--!strict\nlocal x = 1\nreturn x -- last")
 check("comments around the code", out["ok"] and out["returned"] == [1], out)
 
+
+
+def sync(node: dict[str, Any], project: str = "smoke", name: str = "SmokeTS") -> dict[str, Any]:
+    roots = [{"path": ["ReplicatedStorage", name], "node": node}]
+    try:
+        return {"ok": True, **studio_tools.hub().call("sync", {"project": project, "roots": roots}, session=SESSION)}
+    except studio_tools.HubError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def module(source: str, **kids: Any) -> dict[str, Any]:
+    return {"c": "ModuleScript", "s": source, **({"k": kids} if kids else {})}
+
+
+out = sync({"c": "Folder", "k": {"a": module("return 1", b=module("return 2")), "c": module("return 3")}})
+check("sync creates", out.get("created") == 4, out)
+out = sync({"c": "Folder", "k": {"a": module("return 1", b=module("return 9")), "c": {"c": "Script", "s": "-- x"}}})
+check("sync changes only the difference", (out.get("created"), out.get("updated"), out.get("removed"), out.get("unchanged")) == (1, 1, 1, 1), out)
+out = use("run", "local r = game.ReplicatedStorage.SmokeTS return r.a.b.Source, r.c.ClassName, #r:GetDescendants()")
+check("sync result in the place", out.get("returned") == ["return 9", "Script", 3], out)
+out = sync({"c": "Folder"}, project="another")
+check("sync refuses another project's root", not out["ok"] and "smoke" in out["error"], out)
+use("run", "local f = Instance.new('Folder') f.Name = 'ByHand' Instance.new('Part', f) f.Parent = game.ReplicatedStorage")
+out = sync({"c": "Folder"}, name="ByHand")
+kept = use("run", "return #game.ReplicatedStorage.ByHand:GetChildren()")
+check("sync never replaces work made by hand", not out["ok"] and kept.get("returned") == [1], (out, kept))
+use("edit", label="Smoke clean", operations=[{"op": "delete", "path": f"ReplicatedStorage.{n}"} for n in ("SmokeTS", "ByHand")])
+
+found = json.loads(API.tools["roblox_sound_search"]("click", limit=3, session=SESSION))
+check("sound search", found["ok"] and 0 < len(found["items"]) <= 3
+      and all(i["artist"] in ("Roblox", "Pro Sound Effects") and i["seconds"] > 0 for i in found["items"]), found)
+
 out = use("playtest", "start")
 check("playtest starts", out["ok"], out)
 if not out["ok"]:

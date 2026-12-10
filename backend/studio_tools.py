@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from . import studio_history, studio_install
+from . import studio_history, studio_install, ts_games
 from .constants import INTENT
 from .studio_hub import HubError, StudioHub
 
@@ -194,7 +194,7 @@ def _wait_for_play(running: bool) -> dict[str, Any]:
 def _answer(fn: Callable[[], Any]) -> str:
     try:
         result = fn()
-    except (HubError, studio_install.InstallError, OSError) as exc:
+    except (HubError, studio_install.InstallError, ts_games.GameError, OSError) as exc:
         return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
     body = _incoming(result)
     if not isinstance(body, dict):
@@ -363,5 +363,31 @@ def register_tools(api: Any) -> None:
             if level:
                 params["level"] = level
             return ask("console", params, context, session)
+
+        return _answer(go)
+
+    @tool("roblox_ts_create")
+    def roblox_ts_create(name: str, folder: str = "") -> str:
+        """Create a new Roblox game in TypeScript from the Ducky template: a small finished game with a UI kit (React), sounds, animations, saving, shop and settings, made to be changed. folder: where to put it (default Documents/Roblox). Takes about 30 s. Read the skill roblox/ts_games before editing."""
+        return _answer(lambda: ts_games.create(name, folder))
+
+    @tool("roblox_ts_build")
+    def roblox_ts_build(project: str, sync: bool = True, session: str = "") -> str:
+        """Compile a TypeScript game (project = its full folder path) and send it to the open place. Compile errors come back with file and line, and nothing is sent. sync=false only checks."""
+
+        def send(params: dict[str, Any]) -> Any:
+            return ask("sync", params, "edit", session, 120.0)
+
+        return _answer(lambda: ts_games.build(project, send if sync else None))
+
+    @tool("roblox_sound_search")
+    def roblox_sound_search(query: str, music: bool = False, max_seconds: int = 0, limit: int = 10, session: str = "") -> str:
+        """Find sounds a game may use, checked that they load. Effects come only from the catalogues of Roblox and Pro Sound Effects. English words work best ("coin", "whoosh"). Use the id as rbxassetid://<id>."""
+
+        def go() -> Any:
+            params: dict[str, Any] = {"query": query, "music": music, "limit": limit}
+            if max_seconds > 0:
+                params["max_seconds"] = max_seconds
+            return ask("sounds", params, "edit", session, 60.0)
 
         return _answer(go)

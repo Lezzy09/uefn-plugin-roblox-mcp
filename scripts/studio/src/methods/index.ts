@@ -6,6 +6,8 @@ import { handlePlayStart, handlePlayStop } from "./play";
 import { createRunHandler } from "./run";
 import { handleScriptRead, handleScriptWrite } from "./scripts";
 import { handleSelection } from "./selection";
+import { handleSounds } from "./sounds";
+import { handleSync } from "./sync";
 import { handleTree } from "./tree";
 
 export type MethodHandler = (params: Record<string, unknown>) => unknown;
@@ -23,5 +25,7 @@ export function createMethodRegistry(pluginRef: Plugin): Record<string, MethodHa
 		console: handleConsole,
 		play_start: handlePlayStart,
 		play_stop: handlePlayStop,
+		sync: handleSync,
+		sounds: handleSounds,
 	};
 }

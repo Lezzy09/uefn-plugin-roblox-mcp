@@ -215,6 +215,12 @@ def _home_folders() -> list[Path]:
     return [home / "Documents", home / "OneDrive" / "Documents", home / "Desktop", home / "OneDrive" / "Desktop"]
 
 
+def documents_folder() -> Path:
+    """Where new projects go: the person's Documents, wherever it is."""
+    found = [p for p in _home_folders() if p.name == "Documents"]
+    return next((p for p in found if p.is_dir()), found[0])
+
+
 def generic_folders() -> set[Path]:
     """Folders that hold projects but are never one: home, Documents, Desktop, Downloads."""
     home = Path.home()
