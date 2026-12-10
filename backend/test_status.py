@@ -240,3 +240,21 @@ def test_register_without_panel_rpc_support_still_registers_tools() -> None:
 
     api = _register(OldApi())
     assert "roblox_status" in api.tools
+
+
+def test_studio_link_starts_only_where_the_plugin_is_installed() -> None:
+    from backend import studio_install, studio_tools
+
+    with patch("backend.studio_tools.hub") as hub:
+        plugin._start_studio_link()
+        hub.assert_not_called()
+        assert not studio_install.plugin_path().exists()
+        studio_install._write()
+        plugin._start_studio_link()
+        hub.assert_called_once()
+    assert studio_tools._HUB is None
+
+
+def test_connection_row_shows_the_ducky_studio_link() -> None:
+    with patch("backend._studio_link_up", return_value=True):
+        assert plugin._connection_row() == {"online": True, "detail": "Connected · Ducky Studio"}

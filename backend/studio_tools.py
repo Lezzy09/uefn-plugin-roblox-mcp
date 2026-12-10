@@ -1,0 +1,326 @@
+"""roblox_studio_* tools: Studio through the Ducky Studio plugin (docs/studio-link.md)."""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+from typing import Any, Callable
+
+from . import studio_install
+from .constants import INTENT
+from .studio_hub import HubError, StudioHub
+
+_LOCK = threading.Lock()
+_HUB: StudioHub | None = None
+_INDEXED = re.compile(r"(.+)\[([1-9]\d*)\]")
+
+
+def hub() -> StudioHub:
+    global _HUB
+    with _LOCK:
+        if _HUB is None:
+            _HUB = StudioHub(studio_install.PORT, studio_install.link_token())
+            _HUB.start()
+        return _HUB
+
+
+def stop_hub() -> None:
+    global _HUB
+    with _LOCK:
+        running, _HUB = _HUB, None
+    if running is not None:
+        running.stop()
+
+
+# -- paths ----------------------------------------------------------------------------------
+
+
+def parse_path(path: Any) -> list[Any]:
+    """``"Workspace.Map.Part[2]"`` or a list of names -> the protocol's path."""
+    if path is None or path == "":
+        return []
+    if isinstance(path, str):
+        text = path.strip()
+        if text.startswith("["):
+            try:
+                return parse_path(json.loads(text))
+            except ValueError as exc:
+                raise HubError(f"path is not valid JSON: {text}") from exc
+        names = text.split(".")
+        if names[0] == "game":
+            names = names[1:]
+        out: list[Any] = []
+        for name in names:
+            found = _INDEXED.fullmatch(name)
+            if not name or (name.endswith("[0]") and not found):
+                raise HubError(
+                    f'path "{path}" is not valid. Write Workspace.Map.Part, Part[2] for the second one, or '
+                    'a list such as ["Workspace","v1.2"] when a name contains a dot.'
+                )
+            out.append({"name": found[1], "index": int(found[2])} if found else name)
+        return out
+    if isinstance(path, list):
+        for part in path:
+            named = isinstance(part, dict) and isinstance(part.get("name"), str)
+            if not isinstance(part, str) and not named:
+                raise HubError(f"path segments are names or {{name, index}}, not {part!r}")
+        return path
+    raise HubError(f"path must be text or a list, not {type(path).__name__}")
+
+
+def show_path(path: Any) -> Any:
+    """The short text form when it reads back as the same path, else the list."""
+    if not isinstance(path, list):
+        return path
+    try:
+        text = ".".join(p if isinstance(p, str) else f"{p['name']}[{p['index']}]" for p in path)
+        return text if parse_path(text) == path else path
+    except (HubError, KeyError, TypeError):
+        return path
+
+
+def _outgoing(value: Any) -> Any:
+    """Copy an operation with its paths parsed."""
+    if isinstance(value, list):
+        return [_outgoing(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if value.get("t") == "Instance":
+        return {"t": "Instance", "v": parse_path(value.get("v"))}
+    return {k: _outgoing(v) for k, v in value.items()}
+
+
+def _operation(op: Any) -> dict[str, Any]:
+    if not isinstance(op, dict):
+        raise HubError("each operation is an object with op")
+    out = _outgoing({k: v for k, v in op.items() if k not in ("path", "parent")})
+    for key in ("path", "parent"):
+        if key in op:
+            out[key] = parse_path(op[key])
+    return out
+
+
+def _incoming(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_incoming(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if value.get("t") == "Instance":
+        return {"t": "Instance", "v": show_path(value.get("v"))}
+    return {k: show_path(v) if k == "path" else _incoming(v) for k, v in value.items()}
+
+
+# -- scripts --------------------------------------------------------------------------------
+
+
+def _as_list(value: Any, name: str) -> list[Any]:
+    if isinstance(value, str) and value.strip():
+        try:
+            value = json.loads(value)
+        except ValueError as exc:
+            raise HubError(f"{name} is not valid JSON: {exc}") from exc
+    if not isinstance(value, list) or not value:
+        raise HubError(f"{name} must be a list with at least one item")
+    return value
+
+
+def apply_edits(source: str, edits: list[Any]) -> str:
+    for number, edit in enumerate(edits, 1):
+        old = edit.get("old") if isinstance(edit, dict) else None
+        new = edit.get("new") if isinstance(edit, dict) else None
+        if not isinstance(old, str) or not old or not isinstance(new, str):
+            raise HubError(f"edit {number} needs old (text to find) and new (its replacement)")
+        count = source.count(old)
+        if count != 1:
+            found = "was not found" if count == 0 else f"appears {count} times"
+            raise HubError(f"edit {number}: old {found}. Read the script and give text that appears once. "
+                           "Nothing was changed.")
+        source = source.replace(old, new)
+    return source
+
+
+# -- status ---------------------------------------------------------------------------------
+
+_HINTS = {
+    "not_installed": "Ask the person, then roblox_studio_setup. They restart Studio once.",
+    "waiting_for_studio": "Open a place in Roblox Studio. If one is open since before the install, save and "
+                          "restart Studio.",
+    "ready": "Ready. Start with roblox_studio_tree.",
+}
+
+
+def build_status() -> dict[str, Any]:
+    installed = studio_install.state()
+    link = hub()
+    error = ""
+    try:
+        rows = link.sessions()
+    except HubError as exc:
+        rows, error = [], str(exc)
+    if rows:
+        state = "ready"
+    elif installed["state"] == "not_installed":
+        state = "not_installed"
+    else:
+        state = "waiting_for_studio"
+    out = {"ok": state == "ready", "state": state, "hint": error or _HINTS[state], "plugin": installed,
+           "sessions": rows}
+    if installed["state"] == "outdated":
+        out["hint"] += " A newer Studio plugin is ready: roblox_studio_setup, then restart Studio."
+    return out
+
+
+# -- tools ----------------------------------------------------------------------------------
+
+
+def _answer(fn: Callable[[], Any]) -> str:
+    try:
+        result = fn()
+    except (HubError, studio_install.InstallError, OSError) as exc:
+        return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+    body = _incoming(result)
+    if not isinstance(body, dict):
+        body = {"result": body}
+    return json.dumps({"ok": True, **body}, ensure_ascii=False, default=str)
+
+
+def register_tools(api: Any) -> None:
+    def tool(name: str) -> Any:
+        return api.tool(name=name, intent=INTENT, listener=False)
+
+    def ask(method: str, params: dict[str, Any], context: str, session: str, timeout: float = 30.0) -> Any:
+        return hub().call(method, params, context=context, session=session or None, timeout=timeout)
+
+    @tool("roblox_studio_status")
+    def roblox_studio_status() -> str:
+        """Ducky Studio link: plugin installed or not, connected places and playtest sessions."""
+        return _answer(build_status)
+
+    @tool("roblox_studio_setup")
+    def roblox_studio_setup(action: str = "install") -> str:
+        """Install (or action="uninstall") the Ducky Studio plugin in Roblox Studio. Ask the person first: it lets agents read and change the open place. Studio must be restarted after."""
+
+        def go() -> Any:
+            if action == "install":
+                return studio_install.install()
+            if action == "uninstall":
+                return studio_install.uninstall()
+            raise HubError('action is "install" or "uninstall"')
+
+        return _answer(go)
+
+    @tool("roblox_studio_tree")
+    def roblox_studio_tree(
+        path: str | list[Any] = "", depth: int = 2, class_name: str = "", name_contains: str = "",
+        limit: int = 200, context: str = "edit", session: str = "",
+    ) -> str:
+        """List instances under path ("Workspace.Map"; empty = the whole place). class_name (IsA) or name_contains searches and returns matches only. context: edit, or server / client during a playtest."""
+
+        def go() -> Any:
+            params: dict[str, Any] = {"path": parse_path(path), "depth": depth, "limit": limit}
+            if class_name:
+                params["class_name"] = class_name
+            if name_contains:
+                params["name_contains"] = name_contains
+            return ask("tree", params, context, session)
+
+        return _answer(go)
+
+    @tool("roblox_studio_inspect")
+    def roblox_studio_inspect(
+        path: str | list[Any], properties: list[str] | None = None, context: str = "edit", session: str = ""
+    ) -> str:
+        """Properties, attributes, tags and child count of one instance. properties limits which are read."""
+
+        def go() -> Any:
+            params: dict[str, Any] = {"path": parse_path(path)}
+            if properties:
+                params["properties"] = properties
+            return ask("inspect", params, context, session)
+
+        return _answer(go)
+
+    @tool("roblox_studio_select")
+    def roblox_studio_select(paths: list[Any] | None = None, session: str = "") -> str:
+        """What the person has selected in Studio. With paths, select those instances ([] clears)."""
+
+        def go() -> Any:
+            params = {} if paths is None else {"paths": [parse_path(p) for p in paths]}
+            return ask("selection", params, "edit", session)
+
+        return _answer(go)
+
+    @tool("roblox_studio_script_read")
+    def roblox_studio_script_read(
+        path: str | list[Any], start_line: int = 1, end_line: int = 0, session: str = ""
+    ) -> str:
+        """Source of a Script, LocalScript or ModuleScript, unsaved editor text included. end_line 0 = to the end."""
+
+        def go() -> Any:
+            out = ask("script_read", {"path": parse_path(path)}, "edit", session)
+            if start_line > 1 or end_line > 0:
+                first = max(1, start_line)
+                rows = str(out["source"]).split("\n")[first - 1 : end_line if end_line > 0 else None]
+                out = {**out, "source": "\n".join(rows), "start_line": first}
+            return out
+
+        return _answer(go)
+
+    @tool("roblox_studio_script_edit")
+    def roblox_studio_script_edit(
+        path: str | list[Any], edits: list[dict[str, str]] | None = None, source: str | None = None,
+        session: str = "",
+    ) -> str:
+        """Change an existing script: edits [{old, new}] where old appears exactly once, or source for the whole text. One undo step. Create a script with roblox_studio_edit."""
+
+        def go() -> Any:
+            where = parse_path(path)
+            if (edits is None) == (source is None):
+                raise HubError("Give edits or source, one of the two.")
+            params: dict[str, Any] = {"path": where}
+            if source is not None:
+                params["source"] = source
+            else:
+                live = ask("script_read", {"path": where}, "edit", session)["source"]
+                params["source"] = apply_edits(live, _as_list(edits, "edits"))
+                params["expected_source"] = live
+            return ask("script_write", params, "edit", session)
+
+        return _answer(go)
+
+    @tool("roblox_studio_edit")
+    def roblox_studio_edit(
+        operations: list[dict[str, Any]], label: str = "Ducky change", context: str = "edit", session: str = ""
+    ) -> str:
+        """Build or change instances in one batch and one undo step; if one operation fails, nothing changes. Ops: create {parent, class, name, properties, attributes, tags, children}, set {path, properties, attributes, tags_add, tags_remove}, move {path, parent}, clone {path, parent, name}, delete {path}. Values: plain JSON, enum as "Wood", else {"t":"Vector3","v":[0,5,0]} (Vector2, CFrame, Color3 0-1, UDim, UDim2, BrickColor, NumberRange, Instance)."""
+
+        def go() -> Any:
+            ops = [_operation(op) for op in _as_list(operations, "operations")]
+            return ask("edit", {"label": label or "Ducky change", "operations": ops}, context, session, 120.0)
+
+        return _answer(go)
+
+    @tool("roblox_studio_run")
+    def roblox_studio_run(code: str, context: str = "edit", timeout: int = 30, session: str = "") -> str:
+        """Run Luau in Studio (compile TypeScript first). Returns its return values and prints. For what the other tools do not cover; one undo step in edit."""
+
+        def go() -> Any:
+            wait = max(1, min(int(timeout), 300))
+            return ask("run", {"code": code, "timeout": wait}, context, session, wait + 10.0)
+
+        return _answer(go)
+
+    @tool("roblox_studio_console")
+    def roblox_studio_console(
+        after: int = 0, limit: int = 100, level: str = "", context: str = "edit", session: str = ""
+    ) -> str:
+        """Studio output. Pass the last_seq you got as after to read only new lines. level: output, info, warning, error."""
+
+        def go() -> Any:
+            params: dict[str, Any] = {"after": after, "limit": limit}
+            if level:
+                params["level"] = level
+            return ask("console", params, context, session)
+
+        return _answer(go)

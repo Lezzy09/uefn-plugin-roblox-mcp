@@ -18,6 +18,7 @@ _STOP = threading.Event()
 def register(api: Any) -> None:
     if api.is_enabled():
         _start_runtime_async(api.log)
+        _start_studio_link()
 
     if hasattr(api, "register_secret_test"):
         from .cloud import test_api_key
@@ -219,11 +220,30 @@ def register(api: Any) -> None:
         except Exception as exc:
             return json.dumps({"ok": False, "error": str(exc)}, indent=2)
 
+    from .studio_tools import register_tools
+
+    register_tools(api)
+
     api.log("ROBLOX MCP tools registered")
 
 
 def unload() -> None:
     _stop_runtime()
+    from . import studio_tools
+
+    studio_tools.stop_hub()
+
+
+def _start_studio_link() -> None:
+    """Open the local port for the Ducky Studio plugin, if the person installed it."""
+    from . import studio_install, studio_tools
+
+    try:
+        if studio_install.plugin_path().is_file():
+            studio_install.update_if_installed()
+            studio_tools.hub()
+    except Exception as exc:
+        log.warning("studio link did not start: %s", exc)
 
 
 def _cloud_json(fn: Any) -> str:
@@ -328,6 +348,8 @@ def _connection_row() -> dict[str, Any]:
     """Cheap Connections probe — session state only, no Studio tool list."""
     from . import client, runtime
 
+    if _studio_link_up():
+        return {"online": True, "detail": "Connected · Ducky Studio"}
     launch = runtime.mcp_launch()
     session = client.session_status()
     phase = str(session.get("phase") or "idle")
@@ -343,6 +365,15 @@ def _connection_row() -> dict[str, Any]:
         err = str(session.get("error") or session.get("detail") or "error")
         return {"online": False, "detail": f"Offline · {err}"[:160]}
     return {"online": False, "detail": "Offline · Studio MCP"}
+
+
+def _studio_link_up() -> bool:
+    from . import studio_install, studio_tools
+
+    try:
+        return studio_install.plugin_path().is_file() and bool(studio_tools.hub().sessions())
+    except Exception:
+        return False
 
 
 def _tools_status(phase: str) -> dict[str, Any]:
