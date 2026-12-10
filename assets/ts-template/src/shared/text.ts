@@ -20,6 +20,7 @@ export const TEXT = {
 	notEnough: "Not enough coins",
 	tryAgain: "That did not work. Try again",
 	notSaved: "Your progress may not be saved right now",
+	loadFailed: "We could not load your progress. Please join again",
 	upgrades: {
 		speed: { name: "Faster feet", description: "Run faster" },
 		jump: { name: "Higher jump", description: "Reach higher places" },

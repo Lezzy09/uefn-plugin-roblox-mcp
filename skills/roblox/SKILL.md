@@ -1,10 +1,10 @@
 ---
 name: roblox
-description: "Control Roblox Studio through the ROBLOX MCP plugin: roblox_studio_* tools (tree, inspect, batched edit, scripts, run, console, playtest) first; roblox_list_tools and roblox_call reach Roblox's official MCP for player input, screenshots and generated assets; Open Cloud tools (publish, assets, DataStores) need an API key. Use for Roblox, Luau, Studio or Open Cloud work."
+description: "Control Roblox Studio through the ROBLOX MCP plugin: roblox_studio_* tools (tree, inspect, batched edit, scripts, run, console, playtest) first; roblox_ts_* makes and builds games in TypeScript (UI kit, sounds, saving); roblox_list_tools and roblox_call reach Roblox's official MCP for player input, screenshots and generated assets; Open Cloud tools (publish, assets, DataStores) need an API key. Use for Roblox, Luau, roblox-ts, Studio or Open Cloud work."
 license: MIT
 metadata:
   label: ROBLOX MCP
-  version: 3
+  version: 4
   author: UEFN-Ducky
   copyright: Copyright 2026 Mindful Path Company, LLC
   allow_redistribute: true
@@ -19,6 +19,9 @@ You control **Roblox Studio** through the **ROBLOX MCP** Store plugin.
 **Use the Ducky Studio link first** (`roblox_studio_*`): call `roblox_studio_status`.
 Read `studio_link` before the first edit. If `state` is `not_installed`, ask the
 person, then `roblox_studio_setup`; they restart Studio once.
+
+**New games are TypeScript** unless the person wants Luau: read `ts_games`, then
+`roblox_ts_create` and `roblox_ts_build`. They need Node.js on the PC.
 
 The official MCP is the fallback and has player input, screenshots and asset
 generation. Its tools are reached with `roblox_list_tools` + `roblox_call`, not as
@@ -68,6 +71,7 @@ key from [create.roblox.com/credentials](https://create.roblox.com/credentials).
 | Id | When |
 |----|------|
 | `studio_link` | `roblox_studio_*`: paths, values, batched edits, scripts, errors |
+| `ts_games` | New game, or any roblox-ts project: create, build, UI, sounds, saving |
 | `connection` | Official MCP: status, Assistant toggle, no mcp.json |
 | `studio_mcp` | Tool catalog, `studio_id`, never invent instance state |
 | `luau` | Scripts, services, no Verse effects |
