@@ -1,10 +1,10 @@
 ---
 name: roblox
-description: "Control Roblox Studio through the ROBLOX MCP plugin: roblox_status, then roblox_list_tools and roblox_call for scripts, Luau, playtest and assets; Open Cloud tools (publish, assets, DataStores) need an API key. Use for Roblox, Luau, Studio or Open Cloud work."
+description: "Control Roblox Studio through the ROBLOX MCP plugin: roblox_studio_* tools (tree, inspect, batched edit, scripts, run, console) first; roblox_list_tools and roblox_call reach Roblox's official MCP for playtest, input and generated assets; Open Cloud tools (publish, assets, DataStores) need an API key. Use for Roblox, Luau, Studio or Open Cloud work."
 license: MIT
 metadata:
   label: ROBLOX MCP
-  version: 2
+  version: 3
   author: UEFN-Ducky
   copyright: Copyright 2026 Mindful Path Company, LLC
   allow_redistribute: true
@@ -14,8 +14,14 @@ metadata:
 
 # ROBLOX MCP — Studio + Open Cloud
 
-You control **Roblox Studio** through the **ROBLOX MCP** Store plugin. Official
-Studio tools are reached with `roblox_list_tools` + `roblox_call`, not as
+You control **Roblox Studio** through the **ROBLOX MCP** Store plugin.
+
+**Use the Ducky Studio link first** (`roblox_studio_*`): call `roblox_studio_status`.
+Read `studio_link` before the first edit. If `state` is `not_installed`, ask the
+person, then `roblox_studio_setup`; they restart Studio once.
+
+The official MCP is the fallback and has playtest control, input and asset
+generation. Its tools are reached with `roblox_list_tools` + `roblox_call`, not as
 separate `roblox__*` entries. Open Cloud is `roblox_cloud_*`. File hops to UEFN
 use `roblox_bridge_*` then UEFN `import_asset`.
 
@@ -26,13 +32,13 @@ ready, proceed. Do not wait for UEFN.
 Luau / instances / Studio MCP are Roblox. Same chat can do both — pick the
 stack the user asked for. There is no live Fortnite↔Roblox multiplayer.
 
-## Zero-setup (user)
+## Official MCP setup (optional)
 
 1. Install / enable Store plugin **ROBLOX MCP** (`roblox-mcp`).
 2. Open Roblox Studio with a place.
 3. Assistant → ⋯ → **Manage MCP Servers** → **Enable Studio as MCP server**.
 
-That is the only Studio click. Do **not** add a `Roblox_Studio` row to Cursor
+Do **not** add a `Roblox_Studio` row to Cursor
 `mcp.json` — Ducky owns stdio (`%LOCALAPPDATA%\Roblox\mcp.bat`).
 
 Open Cloud (publish / cloud assets / DataStores): Settings → Roblox → paste a
@@ -61,7 +67,8 @@ key from [create.roblox.com/credentials](https://create.roblox.com/credentials).
 
 | Id | When |
 |----|------|
-| `connection` | Status, Assistant toggle, no mcp.json |
+| `studio_link` | `roblox_studio_*`: paths, values, batched edits, scripts, errors |
+| `connection` | Official MCP: status, Assistant toggle, no mcp.json |
 | `studio_mcp` | Tool catalog, `studio_id`, never invent instance state |
 | `luau` | Scripts, services, no Verse effects |
 | `instances` | Data model, properties, parenting |
@@ -76,7 +83,8 @@ key from [create.roblox.com/credentials](https://create.roblox.com/credentials).
 
 ## Hard rules
 
-- Never invent the game tree — `search_game_tree` / `inspect_instance` first.
+- Never invent the game tree — `roblox_studio_tree` / `roblox_studio_inspect` first
+  (official: `search_game_tree` / `inspect_instance`).
 - Never use UEFN `spawn_actor` / Verse for a Roblox place.
 - If `waiting_for_place` / `mcp_disabled`, teach the Assistant toggle — do not
   paste JSON into Cursor.

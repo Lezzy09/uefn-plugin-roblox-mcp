@@ -3,7 +3,7 @@
   "kind": "plugin",
   "version": "1.0.8",
   "label": "ROBLOX MCP",
-  "description": "Control Roblox Studio from Ducky. Wraps the official Studio MCP server plus Open Cloud (publish, assets, DataStores). One Assistant toggle, then drive places from the same uefn MCP.",
+  "description": "Control Roblox Studio from Ducky. Our own Studio plugin (nothing to turn on in Studio), the official Studio MCP server as a fallback, and Open Cloud (publish, assets, DataStores).",
   "min_app_version": "1.2.357",
   "default_enabled": true,
   "data_sharing": false,
@@ -22,9 +22,17 @@
     "settings.sections": [
       {
         "tab": "Roblox",
+        "id": "ducky_studio",
+        "title": "Ducky Studio plugin",
+        "description": "Lets your agents read, build and test in the place you have open. Ask an agent \"install the Ducky Studio plugin\", then restart Roblox Studio once. Nothing to turn on in Studio. The connection stays on this PC and is protected by a key made here. To remove it, ask \"uninstall the Ducky Studio plugin\".",
+        "order": 5,
+        "properties": []
+      },
+      {
+        "tab": "Roblox",
         "id": "studio",
-        "title": "Studio MCP",
-        "description": "Open Roblox Studio, then Assistant \u2192 \u22ef \u2192 Manage MCP Servers \u2192 Enable Studio as MCP server. Ducky talks to Studio through %LOCALAPPDATA%\\Roblox\\mcp.bat \u2014 do not add a Roblox_Studio row to Cursor mcp.json.",
+        "title": "Official Studio MCP (fallback)",
+        "description": "Optional. Adds Roblox's own tools, such as mesh and material generation. Open Roblox Studio, then Assistant \u2192 \u22ef \u2192 Manage MCP Servers \u2192 Enable Studio as MCP server. Ducky talks to Studio through %LOCALAPPDATA%\\Roblox\\mcp.bat \u2014 do not add a Roblox_Studio row to Cursor mcp.json.",
         "order": 10,
         "properties": []
       },
@@ -78,7 +86,14 @@
       "steps": [
         {
           "target": "settings.tab.roblox",
-          "title": "Enable Studio as MCP server",
+          "title": "Connect Roblox Studio",
+          "body": "Ask an agent: \"install the Ducky Studio plugin\". Save your work, restart Roblox Studio and open a place. That is all: there is nothing to turn on in Studio.",
+          "advance": "next",
+          "mode": "rect"
+        },
+        {
+          "target": "settings.tab.roblox",
+          "title": "Optional: Roblox's own tools",
           "body": "In Roblox Studio: Assistant \u2192 \u22ef \u2192 Manage MCP Servers \u2192 turn on Enable Studio as MCP server. Open a place. Ducky already owns the connection \u2014 do not paste JSON into Cursor.",
           "advance": "next",
           "mode": "rect"
@@ -97,7 +112,12 @@
       "plan_tools": [
         "roblox_status",
         "roblox_list_tools",
-        "roblox_cloud_status"
+        "roblox_cloud_status",
+        "roblox_studio_status",
+        "roblox_studio_tree",
+        "roblox_studio_inspect",
+        "roblox_studio_script_read",
+        "roblox_studio_console"
       ]
     }
   },

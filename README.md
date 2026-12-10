@@ -1,17 +1,20 @@
 # ROBLOX MCP
 
-Official [Roblox Studio MCP](https://create.roblox.com/docs/studio/mcp) plus
-Open Cloud for [UEFN-Ducky](https://github.com/UEFN-Ducky/UEFN-Ducky)
+Our own Roblox Studio link, the official
+[Roblox Studio MCP](https://create.roblox.com/docs/studio/mcp) and Open Cloud for [UEFN-Ducky](https://github.com/UEFN-Ducky/UEFN-Ducky)
 (`roblox-mcp`). Install or update from the Store — do not install from a zip
 by hand.
 
 ## User flow
 
 1. Install / enable **ROBLOX MCP**.
-2. Open Roblox Studio with a place.
-3. Assistant → ⋯ → Manage MCP Servers → **Enable Studio as MCP server**.
+2. Ask an agent to install the **Ducky Studio plugin** (`roblox_studio_setup`).
+3. Restart Roblox Studio and open a place. Nothing to turn on in Studio.
 
-The plugin owns stdio to `%LOCALAPPDATA%\Roblox\mcp.bat` (macOS: `StudioMCP`).
+How it works, the protocol and the security rules: [docs/studio-link.md](docs/studio-link.md).
+
+Optional, for Roblox's own tools: Assistant → ⋯ → Manage MCP Servers → **Enable Studio as MCP
+server**. The plugin owns stdio to `%LOCALAPPDATA%\Roblox\mcp.bat` (macOS: `StudioMCP`).
 It writes no Cursor `mcp.json` row. Uninstalling the plugin removes the tools.
 
 Optional: Settings → Roblox → Open Cloud API key (publish, assets, DataStores).
@@ -20,7 +23,12 @@ Optional: Settings → Roblox → Open Cloud API key (publish, assets, DataStore
 
 | Tool | Purpose |
 |------|---------|
-| `roblox_status` | Ready-state |
+| `roblox_studio_status` / `_setup` | Our link: state, install, uninstall |
+| `roblox_studio_tree` / `_inspect` / `_select` | Read the place and the selection |
+| `roblox_studio_edit` | Batched build / change, one undo step |
+| `roblox_studio_script_read` / `_script_edit` | Scripts |
+| `roblox_studio_run` / `_console` | Run code, read the output |
+| `roblox_status` | Official MCP ready-state |
 | `roblox_list_tools` | Live Studio tools + schemas |
 | `roblox_call` | One Studio tool (`studio_id` injected when unique) |
 | `roblox_redeploy` | Recreate stdio session |
@@ -31,6 +39,15 @@ Optional: Settings → Roblox → Open Cloud API key (publish, assets, DataStore
 
 ```bash
 py -m pytest backend -q
+```
+
+## Studio plugin
+
+TypeScript ([roblox-ts](https://roblox-ts.com)) in `scripts/studio`. After a change, rebuild and
+commit `assets/DuckyStudio.rbxmx`:
+
+```bash
+cd scripts/studio && npm ci && npm run build
 ```
 
 ## Publish
