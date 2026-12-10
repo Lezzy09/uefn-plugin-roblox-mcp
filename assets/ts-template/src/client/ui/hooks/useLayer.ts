@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "@rbxts/react";
-import { ContextActionService, GuiService } from "@rbxts/services";
+import { ContextActionService, GuiService, StarterGui } from "@rbxts/services";
 import { getInputType } from "./useInputType";
 import { useViewport } from "./useScale";
 
@@ -10,8 +10,18 @@ export function useGuiInset(): Vector2 {
 	return topLeft;
 }
 
+/** Roblox draws its player list and chat over the game's windows: put them away while one is open. */
+const COVERING = [Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Chat];
+
+function putCoreGuiAway(): () => void {
+	const hidden = COVERING.filter((kind) => StarterGui.GetCoreGuiEnabled(kind));
+	hidden.forEach((kind) => StarterGui.SetCoreGuiEnabled(kind, false));
+	return () => hidden.forEach((kind) => StarterGui.SetCoreGuiEnabled(kind, true));
+}
+
 /**
- * Manages gamepad focus for a modal window:
+ * Manages a modal window:
+ * - hides the Roblox player list and chat
  * - traps selection inside `containerRef`
  * - focuses `initialFocusRef` when opened
  * - closes on Gamepad ButtonB
@@ -33,6 +43,7 @@ export function useGamepadModal(
 			return;
 		}
 
+		const bringCoreGuiBack = putCoreGuiAway();
 		previousSelectionRef.current = GuiService.SelectedObject;
 
 		let groupAdded = false;
@@ -67,6 +78,7 @@ export function useGamepadModal(
 		);
 
 		return () => {
+			bringCoreGuiBack();
 			pcall(() => task.cancel(deferThread));
 			ContextActionService.UnbindAction(actionName);
 			if (groupAdded) {

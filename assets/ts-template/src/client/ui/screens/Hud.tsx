@@ -10,7 +10,7 @@ import { THEME } from "../theme";
 
 /**
  * Main HUD kept clear of the Roblox top bar, jump button, and mobile thumbstick:
- * - Coin counter: top centre-left below the CoreUI top bar inset
+ * - Coin counter: top centre, between the chat and the player list
  * - Shop & Settings buttons: left edge middle
  */
 export function Hud() {
@@ -48,19 +48,20 @@ export function Hud() {
 		<screengui
 			key="CoinRushHud"
 			ResetOnSpawn={false}
+			Enabled={currentScreen === undefined}
 			ZIndexBehavior={Enum.ZIndexBehavior.Sibling}
 			ScreenInsets={Enum.ScreenInsets.CoreUISafeInsets}
 			DisplayOrder={THEME.layers.hud}
 		>
 			<Scaled>
 
-				{/* Coin counter: top centre-left below top bar inset */}
+				{/* Coin counter: top centre, between the chat and the player list */}
 				<Counter
 					value={coins}
 					pulse={coinPulse}
 					coinRef={coinRef}
 					anchorPoint={new Vector2(0.5, 0)}
-					position={new UDim2(0.34, 0, 0, 12)}
+					position={new UDim2(0.5, 0, 0, 12)}
 				/>
 
 				{/* Shop & Settings buttons: left edge middle, clear of thumbstick & top bar */}

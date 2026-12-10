@@ -55,6 +55,7 @@ tag (`CoinSpawn` marks where coins appear).
 - `.size()` instead of `.length`; arrays cannot hold `undefined`.
 - `0` and `""` are falsy as in JavaScript; compare explicitly.
 - `a.add(b)`, `a.sub(b)`, `a.mul(b)` for Vector3, UDim2 and CFrame. Operators do not work.
+- `next` and `end`-like Luau names are refused as variable names; pick another word.
 - No `any`. Use `unknown` and `typeIs`.
 - Scripts are `name.server.ts` and `name.client.tsx`. Everything else is a module. No file named `init`.
 - A new package must be an `@rbxts/` one: `npm install --ignore-scripts @rbxts/<name>`.
