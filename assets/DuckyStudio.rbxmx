@@ -532,22 +532,30 @@ local function mapMessageType(messageType)
 	end
 	return "output"
 end
+local function remember(message, messageType, time)
+	nextSeq += 1
+	local entry = {
+		seq = nextSeq,
+		level = mapMessageType(messageType),
+		text = message,
+		time = time,
+	}
+	if count &lt; RING_CAPACITY then
+		ring[count + 1] = entry
+		count += 1
+	else
+		ring[head + 1] = entry
+		head = (head + 1) % RING_CAPACITY
+	end
+end
 local function startConsoleCapture()
+	-- In a playtest the game's scripts start before plugins: their first lines, often the errors
+	-- that matter, are only in the history.
+	for _, line in LogService:GetLogHistory() do
+		remember(line.message, line.messageType, line.timestamp)
+	end
 	return LogService.MessageOut:Connect(function(message, messageType)
-		nextSeq += 1
-		local entry = {
-			seq = nextSeq,
-			level = mapMessageType(messageType),
-			text = message,
-			time = DateTime.now().UnixTimestampMillis / 1000,
-		}
-		if count &lt; RING_CAPACITY then
-			ring[count + 1] = entry
-			count += 1
-		else
-			ring[head + 1] = entry
-			head = (head + 1) % RING_CAPACITY
-		end
+		return remember(message, messageType, DateTime.now().UnixTimestampMillis / 1000)
 	end)
 end
 local function handleConsole(params)

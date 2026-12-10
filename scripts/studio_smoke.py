@@ -214,6 +214,8 @@ found = json.loads(API.tools["roblox_sound_search"]("click", limit=3, session=SE
 check("sound search", found["ok"] and 0 < len(found["items"]) <= 3
       and all(i["artist"] in ("Roblox", "Pro Sound Effects") and i["seconds"] > 0 for i in found["items"]), found)
 
+use("edit", label="Smoke boot", operations=[{"op": "create", "parent": "ServerScriptService", "class": "Script", "name": "SmokeBoot",
+                                             "properties": {"Source": "print('boot line')\nerror('boot error')"}}])
 out = use("playtest", "start")
 check("playtest starts", out["ok"], out)
 if not out["ok"]:
@@ -231,6 +233,9 @@ for side in ("server", "client"):
     check(f"{side}: syntax error line", not out["ok"] and ":2:" in out["error"], out)
     check(f"{side}: tree", there("tree", "Workspace", depth=1)["ok"])
     check(f"{side}: console", any("from play" in e["text"] for e in there("console", limit=500)["entries"]))
+lines = [(e["level"], e["text"]) for e in json.loads(API.tools["roblox_studio_console"](limit=500, context="server"))["entries"]]
+check("console has what scripts wrote at startup", lines.count(("output", "boot line")) == 1
+      and any(level == "error" and "boot error" in text for level, text in lines), lines)
 out = use("playtest", "start")
 check("second start is refused", not out["ok"], out)
 out = json.loads(API.tools["roblox_studio_playtest"]("stop"))
@@ -238,7 +243,7 @@ check("playtest stops", out["ok"], out)
 check("edit still works after it", use("tree", depth=1)["ok"])
 
 use("edit", label="Smoke clean", operations=[{"op": "delete", "path": p} for p in
-    ("Workspace.Many", "Workspace.Smoke", "ServerScriptService.SmokeScript")])
+    ("Workspace.Many", "Workspace.Smoke", "ServerScriptService.SmokeScript", "ServerScriptService.SmokeBoot")])
 studio_tools.stop_hub()
 print(f"\n{len(FAILED)} failed" if FAILED else "\nall passed")
 sys.exit(bool(FAILED))

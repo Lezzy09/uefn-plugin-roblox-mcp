@@ -32,23 +32,31 @@ function mapMessageType(messageType: Enum.MessageType): ConsoleLevel {
 	return "output";
 }
 
+function remember(message: string, messageType: Enum.MessageType, time: number): void {
+	nextSeq += 1;
+	const entry: ConsoleEntry = { seq: nextSeq, level: mapMessageType(messageType), text: message, time };
+	if (count < RING_CAPACITY) {
+		ring[count] = entry;
+		count += 1;
+	} else {
+		ring[head] = entry;
+		head = (head + 1) % RING_CAPACITY;
+	}
+}
+
 export function startConsoleCapture(): RBXScriptConnection {
-	return LogService.MessageOut.Connect((message: string, messageType: Enum.MessageType) => {
-		nextSeq += 1;
-		const entry: ConsoleEntry = {
-			seq: nextSeq,
-			level: mapMessageType(messageType),
-			text: message,
-			time: DateTime.now().UnixTimestampMillis / 1000,
-		};
-		if (count < RING_CAPACITY) {
-			ring[count] = entry;
-			count += 1;
-		} else {
-			ring[head] = entry;
-			head = (head + 1) % RING_CAPACITY;
-		}
-	});
+	// In a playtest the game's scripts start before plugins: their first lines, often the errors
+	// that matter, are only in the history.
+	for (const line of LogService.GetLogHistory() as Array<{
+		message: string;
+		messageType: Enum.MessageType;
+		timestamp: number;
+	}>) {
+		remember(line.message, line.messageType, line.timestamp);
+	}
+	return LogService.MessageOut.Connect((message: string, messageType: Enum.MessageType) =>
+		remember(message, messageType, DateTime.now().UnixTimestampMillis / 1000),
+	);
 }
 
 export function handleConsole(params: Record<string, unknown>): unknown {
