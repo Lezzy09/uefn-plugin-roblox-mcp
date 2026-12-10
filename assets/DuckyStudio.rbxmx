@@ -1,0 +1,4675 @@
+<roblox version="4">
+<Item class="Script" referent="RBX18"><Properties><string name="Name">DuckyStudio</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.include.RuntimeLib)
+--/ &lt;reference types="@rbxts/types/plugin" /&gt;
+local _config = TS.import(script, script, "config")
+local getPort = _config.getPort
+local TOKEN = _config.TOKEN
+local StudioLink = TS.import(script, script, "link").StudioLink
+local createMethodRegistry = TS.import(script, script, "methods").createMethodRegistry
+local startConsoleCapture = TS.import(script, script, "methods", "console").startConsoleCapture
+local port = getPort()
+if port == nil then
+	warn("Ducky Studio is not installed with a valid port; plugin is idle.")
+else
+	local consoleConn = startConsoleCapture()
+	local methods = createMethodRegistry(plugin)
+	local link = StudioLink.new(port, TOKEN, methods)
+	link:start()
+	plugin.Unloading:Connect(function()
+		link:stop()
+		pcall(function()
+			return consoleConn:Disconnect()
+		end)
+	end)
+end
+</ProtectedString></Properties><Item class="ModuleScript" referent="RBX3"><Properties><string name="Name">config</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+--* Filled in by backend/studio_install.py when the plugin is installed on a PC. 
+local PORT = "__DUCKY_PORT__"
+local TOKEN = "__DUCKY_TOKEN__"
+local PROTOCOL = 1
+local PLUGIN_VERSION = "0.1.0"
+local function getPort()
+	local parsed = tonumber(PORT)
+	if parsed == nil or parsed ~= parsed or math.floor(parsed) ~= parsed or parsed &lt; 1 or parsed &gt; 65535 then
+		return nil
+	end
+	return parsed
+end
+return {
+	getPort = getPort,
+	PORT = PORT,
+	TOKEN = TOKEN,
+	PROTOCOL = PROTOCOL,
+	PLUGIN_VERSION = PLUGIN_VERSION,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX4"><Properties><string name="Name">context</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.include.RuntimeLib)
+local PLUGIN_VERSION = TS.import(script, script.Parent, "config").PLUGIN_VERSION
+local RunService = game:GetService("RunService")
+local function getContext()
+	-- In edit mode both IsServer() and IsClient() are true, so check IsEdit() first.
+	if RunService:IsEdit() then
+		return "edit"
+	end
+	if RunService:IsServer() then
+		return "server"
+	end
+	return "client"
+end
+local function getPlaceInfo()
+	return {
+		context = getContext(),
+		place_name = game.Name,
+		place_id = game.PlaceId,
+		game_id = game.GameId,
+		plugin_version = PLUGIN_VERSION,
+	}
+end
+--* Raises a clean user-facing error without plugin file/line prefixes. 
+local function fail(message)
+	error(message, 0)
+end
+local function isRecord(value)
+	local _value = value
+	if not (type(_value) == "table") then
+		return false
+	end
+	for k in pairs(value) do
+		if not (type(k) == "string") then
+			return false
+		end
+	end
+	return true
+end
+local function isArray(value)
+	local _value = value
+	if not (type(_value) == "table") then
+		return false
+	end
+	local count = 0
+	local maxKey = 0
+	for k in pairs(value) do
+		if not (type(k) == "number") or k &lt; 1 or math.floor(k) ~= k then
+			return false
+		end
+		count += 1
+		if k &gt; maxKey then
+			maxKey = k
+		end
+	end
+	return count == maxKey
+end
+local function expectString(value, fieldName)
+	local _value = value
+	if not (type(_value) == "string") then
+		local _exp = fieldName
+		local _value_1 = value
+		fail(`Expected "{_exp}" to be a string, got {typeof(_value_1)}.`)
+	end
+	return value
+end
+local function expectOptionalString(value, fieldName)
+	if value == nil then
+		return nil
+	end
+	return expectString(value, fieldName)
+end
+local function expectOptionalNumber(value, fieldName)
+	if value == nil then
+		return nil
+	end
+	local _value = value
+	local _condition = not (type(_value) == "number")
+	if not _condition then
+		_condition = value ~= value or value == math.huge or value == -math.huge
+	end
+	if _condition then
+		local _exp = fieldName
+		local _value_1 = value
+		fail(`Expected "{_exp}" to be a finite number, got {typeof(_value_1)}.`)
+	end
+	return value
+end
+local function expectOptionalInteger(value, fieldName, defaultValue, minValue, maxValue)
+	local num = expectOptionalNumber(value, fieldName)
+	if num == nil then
+		return defaultValue
+	end
+	if math.floor(num) ~= num then
+		fail(`Expected "{fieldName}" to be an integer, got {num}.`)
+	end
+	return math.clamp(num, minValue, maxValue)
+end
+local function expectStringArray(value, fieldName)
+	if not isArray(value) then
+		fail(`Expected "{fieldName}" to be an array of strings.`)
+	end
+	local out = {}
+	for i = 0, #value - 1 do
+		local item = value[i + 1]
+		if not (type(item) == "string") then
+			fail(`Expected "{fieldName}[{i}]" to be a string, got {typeof(item)}.`)
+		end
+		table.insert(out, item)
+	end
+	return out
+end
+return {
+	getContext = getContext,
+	getPlaceInfo = getPlaceInfo,
+	fail = fail,
+	isRecord = isRecord,
+	isArray = isArray,
+	expectString = expectString,
+	expectOptionalString = expectOptionalString,
+	expectOptionalNumber = expectOptionalNumber,
+	expectOptionalInteger = expectOptionalInteger,
+	expectStringArray = expectStringArray,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX5"><Properties><string name="Name">link</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.include.RuntimeLib)
+local PROTOCOL = TS.import(script, script.Parent, "config").PROTOCOL
+local _context = TS.import(script, script.Parent, "context")
+local getPlaceInfo = _context.getPlaceInfo
+local isRecord = _context.isRecord
+local encodeJson = TS.import(script, script.Parent, "values").encodeJson
+local HttpService = game:GetService("HttpService")
+local INITIAL_BACKOFF = 1
+local MAX_BACKOFF = 10
+local function sanitizeAscii(text)
+	local clean = string.gsub(text, "[^\x20-\x7E]", "?")
+	return clean
+end
+local StudioLink
+do
+	StudioLink = setmetatable({}, {
+		__tostring = function()
+			return "StudioLink"
+		end,
+	})
+	StudioLink.__index = StudioLink
+	function StudioLink.new(...)
+		local self = setmetatable({}, StudioLink)
+		return self:constructor(...) or self
+	end
+	function StudioLink:constructor(port, token, methods)
+		self.stopped = false
+		self.connections = {}
+		self.backoff = INITIAL_BACKOFF
+		self.welcomed = false
+		self.generation = 0
+		self.url = `ws://127.0.0.1:{port}/studio`
+		self.token = token
+		self.methods = methods
+		self.sessionId = HttpService:GenerateGUID(false)
+	end
+	function StudioLink:start()
+		if self.stopped then
+			return nil
+		end
+		self:connect()
+	end
+	function StudioLink:stop()
+		self.stopped = true
+		self:cancelReconnect()
+		self:teardownClient()
+	end
+	function StudioLink:cancelReconnect()
+		if self.reconnectThread ~= nil then
+			local pending = self.reconnectThread
+			self.reconnectThread = nil
+			pcall(function()
+				return task.cancel(pending)
+			end)
+		end
+	end
+	function StudioLink:teardownClient()
+		self.generation += 1
+		self.welcomed = false
+		for _, conn in self.connections do
+			pcall(function()
+				return conn:Disconnect()
+			end)
+		end
+		table.clear(self.connections)
+		if self.client ~= nil then
+			local oldClient = self.client
+			self.client = nil
+			-- Studio allows at most four WebStreamClients at once; always close old ones.
+			pcall(function()
+				return oldClient:Close()
+			end)
+		end
+	end
+	function StudioLink:scheduleReconnect()
+		if self.stopped or self.reconnectThread ~= nil then
+			return nil
+		end
+		local delaySeconds = self.backoff
+		self.backoff = math.min(self.backoff * 2, MAX_BACKOFF)
+		self.reconnectThread = task.delay(delaySeconds, function()
+			self.reconnectThread = nil
+			if not self.stopped then
+				self:connect()
+			end
+		end)
+	end
+	function StudioLink:connect()
+		if self.stopped then
+			return nil
+		end
+		self:cancelReconnect()
+		self:teardownClient()
+		local gen = self.generation
+		local ok, clientOrErr = pcall(function()
+			return HttpService:CreateWebStreamClient(Enum.WebStreamClientType.WebSocket, {
+				Url = self.url,
+				Headers = {
+					Authorization = `Bearer {self.token}`,
+				},
+			})
+		end)
+		if not ok then
+			self:scheduleReconnect()
+			return nil
+		end
+		local client = clientOrErr
+		self.client = client
+		local helloSent = false
+		local sendHello = function()
+			if helloSent or self.stopped or gen ~= self.generation or self.client ~= client then
+				return nil
+			end
+			helloSent = true
+			local info = getPlaceInfo()
+			local encOk, encoded = encodeJson({
+				type = "hello",
+				protocol = PROTOCOL,
+				plugin_version = info.plugin_version,
+				session = self.sessionId,
+				context = info.context,
+				place_name = info.place_name,
+				place_id = info.place_id,
+				game_id = info.game_id,
+			})
+			if encOk then
+				pcall(function()
+					return client:Send(encoded)
+				end)
+			end
+		end
+		local onDisconnect = function()
+			if self.stopped or gen ~= self.generation then
+				return nil
+			end
+			self:teardownClient()
+			self:scheduleReconnect()
+		end
+		local _connections = self.connections
+		local _arg0 = client.Opened:Connect(function()
+			sendHello()
+		end)
+		table.insert(_connections, _arg0)
+		local _connections_1 = self.connections
+		local _arg0_1 = client.MessageReceived:Connect(function(rawMessage)
+			if self.stopped or gen ~= self.generation or self.client ~= client then
+				return nil
+			end
+			self:handleMessage(client, gen, rawMessage)
+		end)
+		table.insert(_connections_1, _arg0_1)
+		local _connections_2 = self.connections
+		local _arg0_2 = client.Error:Connect(function(_statusCode, _errorMessage)
+			onDisconnect()
+		end)
+		table.insert(_connections_2, _arg0_2)
+		local _connections_3 = self.connections
+		local _arg0_3 = client.Closed:Connect(function()
+			onDisconnect()
+		end)
+		table.insert(_connections_3, _arg0_3)
+		local state = client.ConnectionState
+		if state == Enum.WebStreamClientState.Open then
+			sendHello()
+		elseif state == Enum.WebStreamClientState.Error or state == Enum.WebStreamClientState.Closed then
+			onDisconnect()
+		end
+	end
+	function StudioLink:sendResponse(client, id, payload)
+		local ok, encoded = encodeJson(payload)
+		if ok then
+			pcall(function()
+				return client:Send(encoded)
+			end)
+			return nil
+		end
+		local fallbackMsg = `Reply could not be encoded as JSON (possible invalid UTF-8 string): {sanitizeAscii(encoded)}`
+		local fallbackOk, fallbackJson = encodeJson({
+			type = "response",
+			id = id,
+			ok = false,
+			error = fallbackMsg,
+		})
+		if fallbackOk then
+			pcall(function()
+				return client:Send(fallbackJson)
+			end)
+		end
+	end
+	function StudioLink:handleMessage(client, gen, rawMessage)
+		local decodeOk, parsed = pcall(function()
+			return HttpService:JSONDecode(rawMessage)
+		end)
+		if not decodeOk or not isRecord(parsed) then
+			return nil
+		end
+		local msgType = parsed.type
+		if msgType == "welcome" then
+			if parsed.protocol == PROTOCOL then
+				self.welcomed = true
+				self.backoff = INITIAL_BACKOFF
+			else
+				self:teardownClient()
+				self:scheduleReconnect()
+			end
+			return nil
+		end
+		if msgType ~= "request" then
+			return nil
+		end
+		local id = parsed.id
+		if not (type(id) == "string") then
+			return nil
+		end
+		local method = parsed.method
+		local rawParams = parsed.params
+		task.spawn(function()
+			local answered = false
+			local replyOnce = function(payload)
+				if answered then
+					return nil
+				end
+				answered = true
+				if self.stopped or gen ~= self.generation or self.client ~= client then
+					return nil
+				end
+				self:sendResponse(client, id, payload)
+			end
+			if not self.welcomed then
+				replyOnce({
+					type = "response",
+					id = id,
+					ok = false,
+					error = "Handshake not completed (waiting for welcome).",
+				})
+				return nil
+			end
+			if not (type(method) == "string") then
+				replyOnce({
+					type = "response",
+					id = id,
+					ok = false,
+					error = `Missing or invalid "method" field.`,
+				})
+				return nil
+			end
+			local handler = self.methods[method]
+			if handler == nil then
+				replyOnce({
+					type = "response",
+					id = id,
+					ok = false,
+					error = `Unknown method "{method}".`,
+				})
+				return nil
+			end
+			local paramsObj
+			if rawParams == nil then
+				paramsObj = {}
+			elseif isRecord(rawParams) then
+				paramsObj = rawParams
+			else
+				replyOnce({
+					type = "response",
+					id = id,
+					ok = false,
+					error = `Expected "params" to be a JSON object, got {typeof(rawParams)}.`,
+				})
+				return nil
+			end
+			local ok, resultOrErr = pcall(function()
+				return handler(paramsObj)
+			end)
+			if ok then
+				replyOnce({
+					type = "response",
+					id = id,
+					ok = true,
+					result = resultOrErr,
+				})
+			else
+				replyOnce({
+					type = "response",
+					id = id,
+					ok = false,
+					error = tostring(resultOrErr),
+				})
+			end
+		end)
+	end
+end
+return {
+	StudioLink = StudioLink,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX14"><Properties><string name="Name">methods</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.include.RuntimeLib)
+local handleConsole = TS.import(script, script, "console").handleConsole
+local handleEdit = TS.import(script, script, "edit").handleEdit
+local handleInspect = TS.import(script, script, "inspect").handleInspect
+local handlePing = TS.import(script, script, "ping").handlePing
+local createRunHandler = TS.import(script, script, "run").createRunHandler
+local _scripts = TS.import(script, script, "scripts")
+local handleScriptRead = _scripts.handleScriptRead
+local handleScriptWrite = _scripts.handleScriptWrite
+local handleSelection = TS.import(script, script, "selection").handleSelection
+local handleTree = TS.import(script, script, "tree").handleTree
+local function createMethodRegistry(pluginRef)
+	return {
+		ping = handlePing,
+		tree = handleTree,
+		inspect = handleInspect,
+		selection = handleSelection,
+		script_read = handleScriptRead,
+		script_write = handleScriptWrite,
+		edit = handleEdit,
+		run = createRunHandler(pluginRef),
+		console = handleConsole,
+	}
+end
+return {
+	createMethodRegistry = createMethodRegistry,
+}
+</ProtectedString></Properties><Item class="ModuleScript" referent="RBX6"><Properties><string name="Name">console</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local expectOptionalInteger = _context.expectOptionalInteger
+local expectOptionalString = _context.expectOptionalString
+local fail = _context.fail
+local LogService = game:GetService("LogService")
+local RING_CAPACITY = 1000
+local VALID_LEVELS = {
+	["output"] = true,
+	["info"] = true,
+	["warning"] = true,
+	["error"] = true,
+}
+local ring = {}
+local head = 0
+local count = 0
+local nextSeq = 0
+local function mapMessageType(messageType)
+	if messageType == Enum.MessageType.MessageInfo then
+		return "info"
+	end
+	if messageType == Enum.MessageType.MessageWarning then
+		return "warning"
+	end
+	if messageType == Enum.MessageType.MessageError then
+		return "error"
+	end
+	return "output"
+end
+local function startConsoleCapture()
+	return LogService.MessageOut:Connect(function(message, messageType)
+		nextSeq += 1
+		local entry = {
+			seq = nextSeq,
+			level = mapMessageType(messageType),
+			text = message,
+			time = DateTime.now().UnixTimestampMillis / 1000,
+		}
+		if count &lt; RING_CAPACITY then
+			ring[count + 1] = entry
+			count += 1
+		else
+			ring[head + 1] = entry
+			head = (head + 1) % RING_CAPACITY
+		end
+	end)
+end
+local function handleConsole(params)
+	local after = expectOptionalInteger(params.after, "after", 0, 0, math.huge)
+	local limit = expectOptionalInteger(params.limit, "limit", 100, 1, 500)
+	local rawLevel = expectOptionalString(params.level, "level")
+	local level = if rawLevel ~= nil and rawLevel ~= "" then rawLevel else nil
+	if level ~= nil and not (VALID_LEVELS[level] ~= nil) then
+		fail(`Invalid console level "{level}". Expected one of: output, info, warning, error.`)
+	end
+	local entries = {}
+	local hitLimit = false
+	do
+		local i = 0
+		local _shouldIncrement = false
+		while true do
+			if _shouldIncrement then
+				i += 1
+			else
+				_shouldIncrement = true
+			end
+			if not (i &lt; count) then
+				break
+			end
+			local entry = ring[(head + i) % RING_CAPACITY + 1]
+			if entry.seq &lt;= after then
+				continue
+			end
+			if level ~= nil and entry.level ~= level then
+				continue
+			end
+			if #entries &gt;= limit then
+				hitLimit = true
+				break
+			end
+			local _arg0 = {
+				seq = entry.seq,
+				level = entry.level,
+				text = entry.text,
+				time = entry.time,
+			}
+			table.insert(entries, _arg0)
+		end
+	end
+	local lastSeq = if hitLimit and #entries &gt; 0 then entries[#entries].seq else nextSeq
+	return {
+		entries = entries,
+		last_seq = lastSeq,
+	}
+end
+return {
+	startConsoleCapture = startConsoleCapture,
+	handleConsole = handleConsole,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX7"><Properties><string name="Name">edit</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local expectOptionalString = _context.expectOptionalString
+local expectString = _context.expectString
+local expectStringArray = _context.expectStringArray
+local fail = _context.fail
+local getContext = _context.getContext
+local isArray = _context.isArray
+local isRecord = _context.isRecord
+local _paths = TS.import(script, script.Parent.Parent, "paths")
+local instanceToPath = _paths.instanceToPath
+local isServiceOrDataModel = _paths.isServiceOrDataModel
+local resolvePath = _paths.resolvePath
+local _properties = TS.import(script, script.Parent.Parent, "properties")
+local readProperty = _properties.readProperty
+local writeProperty = _properties.writeProperty
+local _values = TS.import(script, script.Parent.Parent, "values")
+local decodeValue = _values.decodeValue
+local isInstanceRefValue = _values.isInstanceRefValue
+local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local function applyAttributes(instance, rawAttrs, label)
+	if rawAttrs == nil then
+		return nil
+	end
+	if not isRecord(rawAttrs) then
+		fail(`Expected "{label}" to be an object mapping attribute names to values.`)
+	end
+	for attrName, rawVal in pairs(rawAttrs) do
+		local decoded = decodeValue(rawVal)
+		local ok, err = pcall(function()
+			return instance:SetAttribute(attrName, decoded)
+		end)
+		if not ok then
+			fail(`Failed to set attribute "{attrName}" on {instance.ClassName} "{instance.Name}": {tostring(err)}`)
+		end
+	end
+end
+local function applyTags(instance, rawTags, fieldName, remove)
+	if rawTags == nil then
+		return nil
+	end
+	local tags = expectStringArray(rawTags, fieldName)
+	for _, tag in tags do
+		local ok, err = pcall(function()
+			if remove then
+				instance:RemoveTag(tag)
+			else
+				instance:AddTag(tag)
+			end
+		end)
+		if not ok then
+			local action = if remove then "remove" else "add"
+			fail(`Failed to {action} tag "{tag}" on {instance.ClassName} "{instance.Name}": {tostring(err)}`)
+		end
+	end
+end
+local function buildCreatedNode(spec, deferredRefs)
+	local className = expectString(spec.class, "class")
+	local okNew, instOrErr = pcall(function()
+		return Instance.new(className)
+	end)
+	if not okNew then
+		fail(`Cannot create Instance of class "{className}": {tostring(instOrErr)}`)
+	end
+	local inst = instOrErr
+	local explicitName = expectOptionalString(spec.name, "name")
+	if explicitName ~= nil then
+		inst.Name = explicitName
+	end
+	local rawProps = spec.properties
+	if rawProps ~= nil then
+		if not isRecord(rawProps) then
+			fail(`Expected "properties" on create "{className}" to be an object.`)
+		end
+		for propName, rawVal in pairs(rawProps) do
+			if propName == "Parent" then
+				fail(`Do not set "Parent" inside create properties; use the "parent" field instead.`)
+			end
+			if isInstanceRefValue(rawVal) then
+				local _deferredRefs = deferredRefs
+				local _arg0 = {
+					instance = inst,
+					propName = propName,
+					rawValue = rawVal,
+				}
+				table.insert(_deferredRefs, _arg0)
+				continue
+			end
+			local okRead, existingVal = readProperty(inst, propName)
+			local decoded = decodeValue(rawVal, if okRead then existingVal else nil)
+			local okWrite, writeErr = writeProperty(inst, propName, decoded)
+			if not okWrite then
+				fail(`Failed to set property "{propName}" on {className} "{inst.Name}": {tostring(writeErr)}`)
+			end
+		end
+	end
+	-- Accept top-level Source on scripts if provided outside properties.
+	local topSource = spec.Source
+	if topSource ~= nil then
+		if not (type(topSource) == "string") then
+			fail(`Expected "Source" on create "{className}" to be a string.`)
+		end
+		local okSrc, srcErr = writeProperty(inst, "Source", topSource)
+		if not okSrc then
+			fail(`Failed to set Source on {className} "{inst.Name}": {tostring(srcErr)}`)
+		end
+	end
+	applyAttributes(inst, spec.attributes, "attributes")
+	applyTags(inst, spec.tags, "tags", false)
+	local rawChildren = spec.children
+	if rawChildren ~= nil then
+		if not isArray(rawChildren) then
+			fail(`Expected "children" on create "{className}" to be an array.`)
+		end
+		for i = 0, #rawChildren - 1 do
+			local childSpec = rawChildren[i + 1]
+			if not isRecord(childSpec) then
+				fail(`Expected children[{i}] on create "{className}" to be an object.`)
+			end
+			local childInst = buildCreatedNode(childSpec, deferredRefs)
+			local okParent, parentErr = pcall(function()
+				childInst.Parent = inst
+			end)
+			if not okParent then
+				fail(`Failed to parent child "{childInst.Name}" under "{inst.Name}": {tostring(parentErr)}`)
+			end
+		end
+	end
+	return inst
+end
+local function applyCreate(spec)
+	local parent = resolvePath(spec.parent, "parent")
+	if parent == game then
+		fail(`Cannot create instances directly under DataModel; specify a service such as Workspace or ReplicatedStorage.`)
+	end
+	local deferredRefs = {}
+	local rootInst = buildCreatedNode(spec, deferredRefs)
+	local okParent, parentErr = pcall(function()
+		rootInst.Parent = parent
+	end)
+	if not okParent then
+		fail(`Failed to parent created {rootInst.ClassName} "{rootInst.Name}": {tostring(parentErr)}`)
+	end
+	-- Resolve Instance references only after the full subtree exists in the DataModel.
+	for _, ref in deferredRefs do
+		local decoded = decodeValue(ref.rawValue)
+		local okWrite, writeErr = writeProperty(ref.instance, ref.propName, decoded)
+		if not okWrite then
+			fail(`Failed to set Instance property "{ref.propName}" on {ref.instance.ClassName} "{ref.instance.Name}": {tostring(writeErr)}`)
+		end
+	end
+	return {
+		op = "create",
+		path = instanceToPath(rootInst),
+	}
+end
+local function applySet(spec)
+	local target = resolvePath(spec.path, "path")
+	local rawProps = spec.properties
+	if rawProps ~= nil then
+		if not isRecord(rawProps) then
+			fail(`Expected "properties" to be an object.`)
+		end
+		for propName, rawVal in pairs(rawProps) do
+			if propName == "Source" then
+				-- Studio does not record Source, so a failed batch could not put it back.
+				fail(`Change the code of "{target.Name}" with script_write (roblox_studio_script_edit), not edit.`)
+			end
+			if propName == "Parent" and isServiceOrDataModel(target) then
+				fail(`Cannot change Parent of service or DataModel "{target.Name}".`)
+			end
+			local okRead, existingVal = readProperty(target, propName)
+			local decoded = decodeValue(rawVal, if okRead then existingVal else nil)
+			local okWrite, writeErr = writeProperty(target, propName, decoded)
+			if not okWrite then
+				fail(`Failed to set property "{propName}" on {target.ClassName} "{target.Name}": {tostring(writeErr)}`)
+			end
+		end
+	end
+	applyAttributes(target, spec.attributes, "attributes")
+	applyTags(target, spec.tags_add, "tags_add", false)
+	applyTags(target, spec.tags_remove, "tags_remove", true)
+	return {
+		op = "set",
+		path = instanceToPath(target),
+	}
+end
+local function applyMove(spec)
+	local target = resolvePath(spec.path, "path")
+	if isServiceOrDataModel(target) then
+		fail(`Cannot move service or DataModel "{target.Name}".`)
+	end
+	local newParent = resolvePath(spec.parent, "parent")
+	if newParent == game then
+		fail(`Cannot move "{target.Name}" directly under DataModel; choose a service.`)
+	end
+	if newParent == target or newParent:IsDescendantOf(target) then
+		fail(`Cannot move "{target.Name}" into itself or one of its descendants.`)
+	end
+	local ok, err = pcall(function()
+		target.Parent = newParent
+	end)
+	if not ok then
+		fail(`Failed to move "{target.Name}": {tostring(err)}`)
+	end
+	return {
+		op = "move",
+		path = instanceToPath(target),
+	}
+end
+local function applyClone(spec)
+	local target = resolvePath(spec.path, "path")
+	if isServiceOrDataModel(target) then
+		fail(`Cannot clone service or DataModel "{target.Name}".`)
+	end
+	local newParent = resolvePath(spec.parent, "parent")
+	if newParent == game then
+		fail(`Cannot clone "{target.Name}" directly under DataModel; choose a service.`)
+	end
+	local newName = expectOptionalString(spec.name, "name")
+	local okClone, copy = pcall(function()
+		return target:Clone()
+	end)
+	if not okClone or copy == nil then
+		fail(`Failed to clone "{target.Name}" (check that Archivable is true).`)
+	end
+	if newName ~= nil then
+		copy.Name = newName
+	end
+	local okParent, parentErr = pcall(function()
+		copy.Parent = newParent
+	end)
+	if not okParent then
+		fail(`Failed to parent clone of "{target.Name}": {tostring(parentErr)}`)
+	end
+	return {
+		op = "clone",
+		path = instanceToPath(copy),
+	}
+end
+local function applyDelete(spec, inEdit)
+	local target = resolvePath(spec.path, "path")
+	if isServiceOrDataModel(target) then
+		fail(`Cannot delete service or DataModel "{target.Name}".`)
+	end
+	local deletedPath = instanceToPath(target)
+	local ok, err = pcall(function()
+		if inEdit then
+			-- Clear Parent instead of Destroy so ChangeHistoryService undo can restore it.
+			target.Parent = nil
+		else
+			target:Destroy()
+		end
+	end)
+	if not ok then
+		fail(`Failed to delete "{target.Name}": {tostring(err)}`)
+	end
+	return {
+		op = "delete",
+		path = deletedPath,
+	}
+end
+local function applyOperation(rawOp, inEdit)
+	if not isRecord(rawOp) then
+		fail(`Expected operation to be an object with an "op" field.`)
+	end
+	local op = rawOp.op
+	if not (type(op) == "string") then
+		fail(`Missing or invalid "op" field; expected one of: create, set, move, clone, delete.`)
+	end
+	if op == "create" then
+		return applyCreate(rawOp)
+	end
+	if op == "set" then
+		return applySet(rawOp)
+	end
+	if op == "move" then
+		return applyMove(rawOp)
+	end
+	if op == "clone" then
+		return applyClone(rawOp)
+	end
+	if op == "delete" then
+		return applyDelete(rawOp, inEdit)
+	end
+	fail(`Unknown edit operation "{op}". Expected one of: create, set, move, clone, delete.`)
+end
+local function handleEdit(params)
+	local rawLabel = expectOptionalString(params.label, "label")
+	local label = if rawLabel ~= nil and rawLabel ~= "" then rawLabel else "Ducky edit"
+	local rawOperations = params.operations
+	if not isArray(rawOperations) then
+		fail(`Expected "operations" to be an array of edit operations.`)
+	end
+	local inEdit = getContext() == "edit"
+	local recording
+	if inEdit then
+		recording = ChangeHistoryService:TryBeginRecording("DuckyEdit", label)
+		if recording == nil then
+			fail("Studio is busy with another change; try again")
+		end
+	end
+	local results = {}
+	for i = 0, #rawOperations - 1 do
+		local rawOp = rawOperations[i + 1]
+		local ok, resOrErr = pcall(function()
+			return applyOperation(rawOp, inEdit)
+		end)
+		if not ok then
+			local _condition = isRecord(rawOp)
+			if _condition then
+				local _arg0 = rawOp.op
+				_condition = type(_arg0) == "string"
+			end
+			local opName = if _condition then rawOp.op else "unknown"
+			if recording ~= nil then
+				pcall(function()
+					return ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Cancel)
+				end)
+				fail(`Operation {i} ({opName}) failed: {tostring(resOrErr)}. Recording cancelled; no changes kept.`)
+			end
+			fail(`Operation {i} ({opName}) failed: {tostring(resOrErr)}. Outside edit context there is no recording, so {i} earlier operation(s) were kept.`)
+		end
+		table.insert(results, resOrErr)
+	end
+	if recording ~= nil then
+		local finishOp = if #results &gt; 0 then Enum.FinishRecordingOperation.Commit else Enum.FinishRecordingOperation.Cancel
+		ChangeHistoryService:FinishRecording(recording, finishOp)
+	end
+	return {
+		applied = #results,
+		results = results,
+	}
+end
+return {
+	handleEdit = handleEdit,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX8"><Properties><string name="Name">inspect</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local expectStringArray = TS.import(script, script.Parent.Parent, "context").expectStringArray
+local _paths = TS.import(script, script.Parent.Parent, "paths")
+local getSafeChildren = _paths.getSafeChildren
+local instanceToPath = _paths.instanceToPath
+local resolvePath = _paths.resolvePath
+local safeGetClassName = _paths.safeGetClassName
+local safeGetName = _paths.safeGetName
+local _properties = TS.import(script, script.Parent.Parent, "properties")
+local getPropertyNamesForInstance = _properties.getPropertyNamesForInstance
+local readProperty = _properties.readProperty
+local encodeValue = TS.import(script, script.Parent.Parent, "values").encodeValue
+local function handleInspect(params)
+	local target = resolvePath(params.path, "path")
+	local targetPath = instanceToPath(target)
+	local _condition = safeGetName(target)
+	if _condition == nil then
+		_condition = ""
+	end
+	local targetName = _condition
+	local _condition_1 = safeGetClassName(target)
+	if _condition_1 == nil then
+		_condition_1 = "Instance"
+	end
+	local targetClass = _condition_1
+	local requestedProps = if params.properties ~= nil then expectStringArray(params.properties, "properties") else nil
+	local propNames = requestedProps or getPropertyNamesForInstance(target)
+	local properties = {}
+	for _, propName in propNames do
+		local ok, val = readProperty(target, propName)
+		if ok then
+			properties[propName] = encodeValue(val)
+		end
+	end
+	local attributes = {}
+	local okAttrs, rawAttrs = pcall(function()
+		return target:GetAttributes()
+	end)
+	if okAttrs then
+		for k, v in pairs(rawAttrs) do
+			attributes[k] = encodeValue(v)
+		end
+	end
+	local tags = {}
+	local okTags, rawTags = pcall(function()
+		return target:GetTags()
+	end)
+	if okTags then
+		tags = rawTags
+	end
+	return {
+		path = targetPath,
+		name = targetName,
+		class = targetClass,
+		properties = properties,
+		attributes = attributes,
+		tags = tags,
+		children = #getSafeChildren(target),
+	}
+end
+return {
+	handleInspect = handleInspect,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX9"><Properties><string name="Name">ping</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local getPlaceInfo = TS.import(script, script.Parent.Parent, "context").getPlaceInfo
+local function handlePing(_params)
+	return getPlaceInfo()
+end
+return {
+	handlePing = handlePing,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX10"><Properties><string name="Name">run</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local expectOptionalNumber = _context.expectOptionalNumber
+local expectString = _context.expectString
+local fail = _context.fail
+local getContext = _context.getContext
+local encodeValue = TS.import(script, script.Parent.Parent, "values").encodeValue
+local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local DEFAULT_TIMEOUT = 30
+-- Built with loadstring so varargs and multi-returns preserve nil holes and trailing nils natively.
+local NATIVE_HELPERS_CHUNK = "return {\n" .. "\twrap = function(record, real)\n" .. "\t\treturn function(...)\n" .. "\t\t\tlocal packed = table.pack(...)\n" .. "\t\t\trecord(packed)\n" .. "\t\t\treturn real(...)\n" .. "\t\tend\n" .. "\tend,\n" .. "\txpcallPack = function(fn, errHandler)\n" .. "\t\treturn table.pack(xpcall(fn, errHandler))\n" .. "\tend,\n" .. "}"
+local cachedHelpers
+local helpersInitialized = false
+local function getNativeHelpers()
+	if not helpersInitialized then
+		helpersInitialized = true
+		local loader = loadstring(NATIVE_HELPERS_CHUNK, "=ducky_run_helpers")
+		if loader ~= nil then
+			local ok, result = pcall(function()
+				return loader()
+			end)
+			if ok and type(result) == "table" then
+				cachedHelpers = result
+			end
+		end
+	end
+	return cachedHelpers
+end
+local function wrapOutputFn(record, real)
+	local helpers = getNativeHelpers()
+	if helpers ~= nil then
+		return helpers.wrap(record, real)
+	end
+	return function(...)
+		local args = { ... }
+		local packed = table.pack(unpack(args))
+		record(packed)
+		real(unpack(args))
+	end
+end
+local function callPacked(fn, errHandler)
+	local helpers = getNativeHelpers()
+	if helpers ~= nil then
+		return helpers.xpcallPack(fn, errHandler)
+	end
+	return table.pack(unpack({ xpcall(fn, errHandler) }))
+end
+local function formatPackedArgs(packed)
+	if packed.n == 0 then
+		return ""
+	end
+	local parts = {}
+	do
+		local i = 1
+		local _shouldIncrement = false
+		while true do
+			if _shouldIncrement then
+				i += 1
+			else
+				_shouldIncrement = true
+			end
+			if not (i &lt;= packed.n) then
+				break
+			end
+			local _arg0 = tostring(packed[i])
+			table.insert(parts, _arg0)
+		end
+	end
+	return table.concat(parts, " ")
+end
+local function createRunHandler(pluginRef)
+	return function(params)
+		local code = expectString(params.code, "code")
+		local rawTimeout = expectOptionalNumber(params.timeout, "timeout")
+		local timeout = if rawTimeout ~= nil then rawTimeout else DEFAULT_TIMEOUT
+		if timeout &lt;= 0 then
+			fail(`Expected "timeout" to be greater than 0, got {timeout}.`)
+		end
+		local fn, compileErr = loadstring(code, "=ducky_run")
+		if fn == nil then
+			fail(`Compile error: {tostring(compileErr)}`)
+		end
+		local output = {}
+		local capturedPrint = wrapOutputFn(function(packed)
+			local _arg0 = {
+				level = "output",
+				text = formatPackedArgs(packed),
+			}
+			table.insert(output, _arg0)
+		end, print)
+		local capturedWarn = wrapOutputFn(function(packed)
+			local _arg0 = {
+				level = "warning",
+				text = formatPackedArgs(packed),
+			}
+			table.insert(output, _arg0)
+		end, warn)
+		local baseEnv = getfenv(fn)
+		local env = {
+			print = capturedPrint,
+			warn = capturedWarn,
+		}
+		if baseEnv.plugin == nil then
+			env.plugin = pluginRef
+		end
+		setmetatable(env, {
+			__index = function(_self, key)
+				if key ~= nil then
+					return baseEnv[key]
+				end
+				return nil
+			end,
+		})
+		setfenv(fn, env)
+		local inEdit = getContext() == "edit"
+		local recording
+		if inEdit then
+			recording = ChangeHistoryService:TryBeginRecording("DuckyRun", "Ducky run")
+			if recording == nil then
+				fail("Studio is busy with another change; try again")
+			end
+		end
+		local startClock = os.clock()
+		local caller = coroutine.running()
+		local finished = false
+		local runOk = false
+		local runError = ""
+		local returnedPack
+		local workerThread
+		local timerThread
+		workerThread = task.spawn(function()
+			local packed = callPacked(fn, function(err)
+				local errStr = tostring(err)
+				if (string.find(errStr, "ducky_run:", 1, true)) ~= nil then
+					return errStr
+				end
+				return debug.traceback(errStr, 2)
+			end)
+			if finished then
+				return nil
+			end
+			finished = true
+			if timerThread ~= nil then
+				local t = timerThread
+				timerThread = nil
+				pcall(function()
+					return task.cancel(t)
+				end)
+			end
+			if packed[1] == true then
+				runOk = true
+				returnedPack = packed
+			else
+				runOk = false
+				runError = tostring(packed[2])
+			end
+			if coroutine.status(caller) == "suspended" then
+				task.spawn(caller)
+			end
+		end)
+		if not finished then
+			timerThread = task.delay(timeout, function()
+				if finished then
+					return nil
+				end
+				finished = true
+				if workerThread ~= nil then
+					local w = workerThread
+					workerThread = nil
+					pcall(function()
+						return task.cancel(w)
+					end)
+				end
+				runOk = false
+				runError = `Execution timed out after {timeout}s.`
+				if coroutine.status(caller) == "suspended" then
+					task.spawn(caller)
+				end
+			end)
+			coroutine.yield()
+		end
+		-- Commit even on error/timeout so the user can undo any partial changes made before failure.
+		if recording ~= nil then
+			local id = recording
+			recording = nil
+			pcall(function()
+				return ChangeHistoryService:FinishRecording(id, Enum.FinishRecordingOperation.Commit)
+			end)
+		end
+		if not runOk then
+			fail(runError)
+		end
+		-- Encoded only now: a value whose __tostring throws must not leave the recording open.
+		local returnedValues = {}
+		if returnedPack ~= nil then
+			do
+				local i = 2
+				local _shouldIncrement = false
+				while true do
+					if _shouldIncrement then
+						i += 1
+					else
+						_shouldIncrement = true
+					end
+					if not (i &lt;= returnedPack.n) then
+						break
+					end
+					local _arg0 = encodeValue(returnedPack[i])
+					table.insert(returnedValues, _arg0)
+				end
+			end
+		end
+		return {
+			returned = returnedValues,
+			output = output,
+			seconds = os.clock() - startClock,
+		}
+	end
+end
+return {
+	createRunHandler = createRunHandler,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX11"><Properties><string name="Name">scripts</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local expectOptionalString = _context.expectOptionalString
+local expectString = _context.expectString
+local fail = _context.fail
+local getContext = _context.getContext
+local _paths = TS.import(script, script.Parent.Parent, "paths")
+local instanceToPath = _paths.instanceToPath
+local isServiceOrDataModel = _paths.isServiceOrDataModel
+local resolvePath = _paths.resolvePath
+local ScriptEditorService = game:GetService("ScriptEditorService")
+local function countLines(source)
+	if source == "" then
+		return 0
+	end
+	local _, newlines = string.gsub(source, "\n", "")
+	return newlines + 1
+end
+local function resolveScriptTarget(rawPath)
+	local target = resolvePath(rawPath, "path")
+	if isServiceOrDataModel(target) then
+		fail(`Cannot target service or DataModel "{target.Name}" as a script.`)
+	end
+	if not target:IsA("LuaSourceContainer") then
+		fail(`Instance "{target.Name}" is a {target.ClassName}, not a script (Script, LocalScript, or ModuleScript).`)
+	end
+	return target
+end
+local function readLiveSource(target)
+	local okEditor, editorSrc = pcall(function()
+		return ScriptEditorService:GetEditorSource(target)
+	end)
+	if okEditor and type(editorSrc) == "string" then
+		return editorSrc
+	end
+	local okProp, propSrc = pcall(function()
+		return target.Source
+	end)
+	if okProp and type(propSrc) == "string" then
+		return propSrc
+	end
+	fail(`Failed to read source of "{target.Name}": {tostring(editorSrc)}`)
+end
+local function handleScriptRead(params)
+	local target = resolveScriptTarget(params.path)
+	local source = readLiveSource(target)
+	return {
+		path = instanceToPath(target),
+		class = target.ClassName,
+		source = source,
+		lines = countLines(source),
+	}
+end
+local function handleScriptWrite(params)
+	local target = resolveScriptTarget(params.path)
+	local newSource = expectString(params.source, "source")
+	local expectedSource = expectOptionalString(params.expected_source, "expected_source")
+	if expectedSource ~= nil then
+		local current = readLiveSource(target)
+		if current ~= expectedSource then
+			fail(`Source mismatch on "{target.Name}": expected_source differs from live script source. Re-read the script before writing.`)
+		end
+	end
+	local inEdit = getContext() == "edit"
+	-- No ChangeHistoryService recording: Studio never records Source, so it would be empty and the
+	-- person's Ctrl+Z would undo the change before this one. Ducky keeps the old text instead.
+	local mismatch = false
+	local okUpdate, updateErr = pcall(function()
+		ScriptEditorService:UpdateSourceAsync(target, function(oldSource)
+			if expectedSource ~= nil and oldSource ~= expectedSource then
+				mismatch = true
+				return oldSource
+			end
+			return newSource
+		end)
+	end)
+	if mismatch then
+		fail(`Source mismatch on "{target.Name}": expected_source differs from live script source. Re-read the script before writing.`)
+	end
+	if not okUpdate then
+		if not inEdit then
+			-- Outside edit mode ScriptEditorService may not apply; fall back to assigning .Source directly.
+			local okFallback, fallbackErr = pcall(function()
+				target.Source = newSource
+			end)
+			if okFallback then
+				return {
+					path = instanceToPath(target),
+					lines = countLines(newSource),
+				}
+			end
+			fail(`Failed to write script "{target.Name}": {tostring(fallbackErr)}`)
+		end
+		fail(`Failed to update script "{target.Name}": {tostring(updateErr)}`)
+	end
+	return {
+		path = instanceToPath(target),
+		lines = countLines(newSource),
+	}
+end
+return {
+	handleScriptRead = handleScriptRead,
+	handleScriptWrite = handleScriptWrite,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX12"><Properties><string name="Name">selection</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local fail = _context.fail
+local isArray = _context.isArray
+local _paths = TS.import(script, script.Parent.Parent, "paths")
+local resolvePath = _paths.resolvePath
+local safeGetClassName = _paths.safeGetClassName
+local safeGetName = _paths.safeGetName
+local tryInstanceToPath = _paths.tryInstanceToPath
+local Selection = game:GetService("Selection")
+local function handleSelection(params)
+	local rawPaths = params.paths
+	if rawPaths ~= nil then
+		if not isArray(rawPaths) then
+			fail(`Expected "paths" to be an array of instance paths.`)
+		end
+		local targets = {}
+		for i = 0, #rawPaths - 1 do
+			local _arg0 = resolvePath(rawPaths[i + 1], `paths[{i}]`)
+			table.insert(targets, _arg0)
+		end
+		Selection:Set(targets)
+	end
+	local selected = Selection:Get()
+	local items = {}
+	for _, inst in selected do
+		local path = tryInstanceToPath(inst)
+		local name = safeGetName(inst)
+		local cls = safeGetClassName(inst)
+		if path ~= nil and name ~= nil and cls ~= nil then
+			local _arg0 = {
+				path = path,
+				name = name,
+				class = cls,
+			}
+			table.insert(items, _arg0)
+		end
+	end
+	return {
+		items = items,
+	}
+end
+return {
+	handleSelection = handleSelection,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX13"><Properties><string name="Name">tree</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local expectOptionalInteger = _context.expectOptionalInteger
+local expectOptionalString = _context.expectOptionalString
+local _paths = TS.import(script, script.Parent.Parent, "paths")
+local buildChildSegments = _paths.buildChildSegments
+local getSafeChildren = _paths.getSafeChildren
+local instanceToPath = _paths.instanceToPath
+local resolvePath = _paths.resolvePath
+local safeGetClassName = _paths.safeGetClassName
+local safeGetName = _paths.safeGetName
+local function matchesFilters(instance, nodeName, className, lowerNeedle)
+	if className ~= nil then
+		local ok, isA = pcall(function()
+			return instance:IsA(className)
+		end)
+		if not ok or not isA then
+			return false
+		end
+	end
+	if lowerNeedle ~= nil then
+		local found = string.find(string.lower(nodeName), lowerNeedle, 1, true)
+		if found == nil then
+			return false
+		end
+	end
+	return true
+end
+local function handleTree(params)
+	local rawPath = if params.path ~= nil then params.path else {}
+	local root = resolvePath(rawPath, "path")
+	local rootPath = instanceToPath(root)
+	local depth = expectOptionalInteger(params.depth, "depth", 2, 0, 10)
+	local limit = expectOptionalInteger(params.limit, "limit", 200, 1, 1000)
+	local rawClassName = expectOptionalString(params.class_name, "class_name")
+	local rawNameContains = expectOptionalString(params.name_contains, "name_contains")
+	local className = if rawClassName ~= nil and rawClassName ~= "" then rawClassName else nil
+	local lowerNeedle = if rawNameContains ~= nil and rawNameContains ~= "" then string.lower(rawNameContains) else nil
+	local hasFilter = className ~= nil or lowerNeedle ~= nil
+	local items = {}
+	local truncated = false
+	if depth == 0 then
+		if root ~= game then
+			local name = safeGetName(root)
+			local cls = safeGetClassName(root)
+			if name ~= nil and cls ~= nil and matchesFilters(root, name, className, lowerNeedle) then
+				local _arg0 = {
+					path = rootPath,
+					name = name,
+					class = cls,
+					children = #getSafeChildren(root),
+				}
+				table.insert(items, _arg0)
+			end
+		end
+		return {
+			items = items,
+			truncated = truncated,
+		}
+	end
+	local queue = {}
+	local rootChildren = getSafeChildren(root)
+	local rootChildSegments = buildChildSegments(rootChildren)
+	for i = 0, #rootChildren - 1 do
+		local childPath = {}
+		for _, seg in rootPath do
+			table.insert(childPath, seg)
+		end
+		local _arg0 = rootChildSegments[i + 1]
+		table.insert(childPath, _arg0)
+		local _arg0_1 = {
+			instance = rootChildren[i + 1],
+			path = childPath,
+			depth = 1,
+		}
+		table.insert(queue, _arg0_1)
+	end
+	local qHead = 0
+	while qHead &lt; #queue do
+		local node = queue[qHead + 1]
+		qHead += 1
+		local name = safeGetName(node.instance)
+		local cls = safeGetClassName(node.instance)
+		if name == nil or cls == nil then
+			continue
+		end
+		local children = getSafeChildren(node.instance)
+		local isMatch = matchesFilters(node.instance, name, className, lowerNeedle)
+		if isMatch then
+			if #items &gt;= limit then
+				truncated = true
+				break
+			end
+			local _arg0 = {
+				path = node.path,
+				name = name,
+				class = cls,
+				children = #children,
+			}
+			table.insert(items, _arg0)
+			if not hasFilter and #items &gt;= limit then
+				if qHead &lt; #queue or (node.depth &lt; depth and #children &gt; 0) then
+					truncated = true
+				end
+				break
+			end
+		end
+		if node.depth &lt; depth and #children &gt; 0 then
+			local segments = buildChildSegments(children)
+			for i = 0, #children - 1 do
+				local childPath = {}
+				for _, seg in node.path do
+					table.insert(childPath, seg)
+				end
+				local _arg0 = segments[i + 1]
+				table.insert(childPath, _arg0)
+				local _arg0_1 = {
+					instance = children[i + 1],
+					path = childPath,
+					depth = node.depth + 1,
+				}
+				table.insert(queue, _arg0_1)
+			end
+		end
+	end
+	return {
+		items = items,
+		truncated = truncated,
+	}
+end
+return {
+	handleTree = handleTree,
+}
+</ProtectedString></Properties></Item>
+</Item>
+<Item class="ModuleScript" referent="RBX15"><Properties><string name="Name">paths</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent, "context")
+local fail = _context.fail
+local isArray = _context.isArray
+local isRecord = _context.isRecord
+local ROOT_SERVICES = { "Workspace", "Players", "Lighting", "MaterialService", "ReplicatedFirst", "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterGui", "StarterPack", "StarterPlayer", "Teams", "SoundService", "TextChatService" }
+local MAX_CHILDREN_IN_ERROR = 20
+local function safeGetName(instance)
+	local ok, name = pcall(function()
+		return instance.Name
+	end)
+	if ok and type(name) == "string" then
+		return name
+	end
+	return nil
+end
+local function safeGetClassName(instance)
+	local ok, className = pcall(function()
+		return instance.ClassName
+	end)
+	if ok and type(className) == "string" then
+		return className
+	end
+	return nil
+end
+local function safeGetParent(instance)
+	local ok, parent = pcall(function()
+		return instance.Parent
+	end)
+	if not ok then
+		return false, nil
+	end
+	return true, parent
+end
+--[[
+	*
+	 * Returns accessible children in GetChildren() order, skipping instances that throw on access.
+	 * At the DataModel root, lists only the curated studio services.
+	 
+]]
+local function getSafeChildren(parent)
+	local result = {}
+	if parent == game then
+		for _, serviceName in ROOT_SERVICES do
+			local ok, svc = pcall(function()
+				return game:FindService(serviceName)
+			end)
+			if ok and svc ~= nil and safeGetName(svc) ~= nil and safeGetClassName(svc) ~= nil then
+				table.insert(result, svc)
+			end
+		end
+		return result
+	end
+	local ok, rawChildren = pcall(function()
+		return parent:GetChildren()
+	end)
+	if not ok then
+		return result
+	end
+	for _, child in rawChildren do
+		if safeGetName(child) ~= nil and safeGetClassName(child) ~= nil then
+			table.insert(result, child)
+		end
+	end
+	return result
+end
+--* Returns all accessible direct children of any instance, including non-curated DataModel children. 
+local function getRawAccessibleChildren(parent)
+	local result = {}
+	local ok, rawChildren = pcall(function()
+		return parent:GetChildren()
+	end)
+	if not ok then
+		return result
+	end
+	for _, child in rawChildren do
+		if safeGetName(child) ~= nil then
+			table.insert(result, child)
+		end
+	end
+	return result
+end
+local function isServiceOrDataModel(instance)
+	if instance == game then
+		return true
+	end
+	local okParent, parent = safeGetParent(instance)
+	if okParent and parent == game then
+		return true
+	end
+	local className = safeGetClassName(instance)
+	if className ~= nil then
+		local okSvc, svc = pcall(function()
+			return game:FindService(className)
+		end)
+		if okSvc and svc == instance then
+			return true
+		end
+	end
+	return false
+end
+local function parsePath(raw, fieldName)
+	if fieldName == nil then
+		fieldName = "path"
+	end
+	if not isArray(raw) then
+		fail(`Expected "{fieldName}" to be an array of path segments.`)
+	end
+	local segments = {}
+	for i = 0, #raw - 1 do
+		local seg = raw[i + 1]
+		if type(seg) == "string" then
+			table.insert(segments, seg)
+		elseif isRecord(seg) then
+			local name = seg.name
+			local index = seg.index
+			if not (type(name) == "string") then
+				fail(`Invalid segment at {fieldName}[{i}]: "name" must be a string.`)
+			end
+			if not (type(index) == "number") or index ~= index or math.floor(index) ~= index or index &lt; 1 then
+				fail(`Invalid segment at {fieldName}[{i}]: "index" must be an integer &gt;= 1.`)
+			end
+			local _arg0 = {
+				name = name,
+				index = index,
+			}
+			table.insert(segments, _arg0)
+		else
+			fail(`Invalid segment at {fieldName}[{i}]: expected string or \{"name": string, "index": integer &gt;= 1\}.`)
+		end
+	end
+	return segments
+end
+local function formatLocation(segments)
+	if #segments == 0 then
+		return "DataModel"
+	end
+	return table.concat(segments, ".")
+end
+local function formatChildList(parent)
+	local children = if parent == game then getSafeChildren(game) else getRawAccessibleChildren(parent)
+	if #children == 0 then
+		return "(none)"
+	end
+	local names = {}
+	local limit = math.min(#children, MAX_CHILDREN_IN_ERROR)
+	do
+		local i = 0
+		local _shouldIncrement = false
+		while true do
+			if _shouldIncrement then
+				i += 1
+			else
+				_shouldIncrement = true
+			end
+			if not (i &lt; limit) then
+				break
+			end
+			local name = safeGetName(children[i + 1])
+			if name ~= nil then
+				table.insert(names, name)
+			end
+		end
+	end
+	local suffix = if #children &gt; MAX_CHILDREN_IN_ERROR then `, ... ({#children} total)` else ""
+	return table.concat(names, ", ") .. suffix
+end
+local function resolvePath(raw, fieldName)
+	if fieldName == nil then
+		fieldName = "path"
+	end
+	local segments = parsePath(raw, fieldName)
+	local current = game
+	local visitedNames = {}
+	for _, seg in segments do
+		local targetName = if type(seg) == "string" then seg else seg.name
+		local targetIndex = if type(seg) == "string" then nil else seg.index
+		local children = getRawAccessibleChildren(current)
+		local matches = {}
+		for _1, child in children do
+			if safeGetName(child) == targetName then
+				table.insert(matches, child)
+			end
+		end
+		-- At DataModel root, fall back to FindService in case a service wasn't enumerated by GetChildren.
+		if #matches == 0 and current == game then
+			local okSvc, svc = pcall(function()
+				return game:FindService(targetName)
+			end)
+			if okSvc and svc ~= nil then
+				table.insert(matches, svc)
+			end
+		end
+		if #matches == 0 then
+			fail(`No child "{targetName}" in {formatLocation(visitedNames)}. Children: {formatChildList(current)}`)
+		end
+		if targetIndex ~= nil then
+			if targetIndex &gt; #matches then
+				fail(`Index {targetIndex} out of range for "{targetName}" in {formatLocation(visitedNames)} (found {#matches}). Use an index from 1 to {#matches}.`)
+			end
+			current = matches[targetIndex]
+			local _arg0 = `{targetName}[{targetIndex}]`
+			table.insert(visitedNames, _arg0)
+		else
+			if #matches &gt; 1 then
+				fail(`Ambiguous child "{targetName}" in {formatLocation(visitedNames)}: found {#matches} siblings with that name. Use \{"name":"{targetName}","index":1\}..{#matches}.`)
+			end
+			current = matches[1]
+			table.insert(visitedNames, targetName)
+		end
+	end
+	return current
+end
+--* Computes path segments for a list of sibling children in O(n), using indices only for duplicate names. 
+local function buildChildSegments(children)
+	local totals = {}
+	local names = {}
+	for _, child in children do
+		local _condition = safeGetName(child)
+		if _condition == nil then
+			_condition = ""
+		end
+		local name = _condition
+		table.insert(names, name)
+		local _condition_1 = totals[name]
+		if _condition_1 == nil then
+			_condition_1 = 0
+		end
+		totals[name] = _condition_1 + 1
+	end
+	local seen = {}
+	local segments = {}
+	for _, name in names do
+		local _condition = totals[name]
+		if _condition == nil then
+			_condition = 1
+		end
+		local count = _condition
+		if count &gt; 1 then
+			local _condition_1 = seen[name]
+			if _condition_1 == nil then
+				_condition_1 = 0
+			end
+			local idx = _condition_1 + 1
+			seen[name] = idx
+			local _arg0 = {
+				name = name,
+				index = idx,
+			}
+			table.insert(segments, _arg0)
+		else
+			table.insert(segments, name)
+		end
+	end
+	return segments
+end
+local function tryInstanceToPath(instance)
+	if instance == game then
+		return {}
+	end
+	local chain = {}
+	local cur = instance
+	while cur ~= nil and cur ~= game do
+		local _cur = cur
+		table.insert(chain, _cur)
+		local okParent, parent = safeGetParent(cur)
+		if not okParent then
+			return nil
+		end
+		cur = parent
+	end
+	if cur ~= game then
+		return nil
+	end
+	local path = {}
+	for i = #chain - 1, 0, -1 do
+		local node = chain[i + 1]
+		local nodeName = safeGetName(node)
+		if nodeName == nil then
+			return nil
+		end
+		local okParent, parent = safeGetParent(node)
+		if not okParent or parent == nil then
+			return nil
+		end
+		local siblings = getRawAccessibleChildren(parent)
+		local totalSame = 0
+		local rank = 0
+		for _, sib in siblings do
+			if safeGetName(sib) == nodeName then
+				totalSame += 1
+				if sib == node then
+					rank = totalSame
+				end
+			end
+		end
+		if totalSame &gt; 1 and rank &gt;= 1 then
+			local _arg0 = {
+				name = nodeName,
+				index = rank,
+			}
+			table.insert(path, _arg0)
+		else
+			table.insert(path, nodeName)
+		end
+	end
+	return path
+end
+local function instanceToPath(instance)
+	local path = tryInstanceToPath(instance)
+	if path == nil then
+		fail(`Instance "{tostring(instance)}" is not inside the DataModel.`)
+	end
+	return path
+end
+return {
+	safeGetName = safeGetName,
+	safeGetClassName = safeGetClassName,
+	safeGetParent = safeGetParent,
+	getSafeChildren = getSafeChildren,
+	isServiceOrDataModel = isServiceOrDataModel,
+	parsePath = parsePath,
+	resolvePath = resolvePath,
+	buildChildSegments = buildChildSegments,
+	tryInstanceToPath = tryInstanceToPath,
+	instanceToPath = instanceToPath,
+	ROOT_SERVICES = ROOT_SERVICES,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX16"><Properties><string name="Name">properties</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.include.RuntimeLib)
+local isRecord = TS.import(script, script.Parent, "context").isRecord
+local SKIP_DEFAULT_PROPERTIES = {
+	["Parent"] = true,
+	["Source"] = true,
+	["LinkedSource"] = true,
+}
+local FALLBACK_PROPERTIES = { { "Instance", { "Archivable" } }, { "BasePart", { "Position", "Orientation", "CFrame", "Size", "Color", "BrickColor", "Material", "MaterialVariant", "Transparency", "Reflectance", "Anchored", "CanCollide", "CanTouch", "CanQuery", "CastShadow", "Massless", "Locked", "CollisionGroup", "CustomPhysicalProperties", "AssemblyLinearVelocity", "AssemblyAngularVelocity", "RootPriority", "TopSurface", "BottomSurface" } }, { "Part", { "Shape" } }, { "MeshPart", { "MeshId", "TextureID", "CollisionFidelity", "RenderFidelity", "DoubleSided" } }, { "UnionOperation", { "CollisionFidelity", "RenderFidelity", "UsePartColor" } }, { "TrussPart", { "Style" } }, { "Seat", { "Disabled", "Occupant" } }, { "VehicleSeat", { "Disabled", "Occupant", "MaxSpeed", "Torque", "TurnSpeed", "HeadsUpDisplay" } }, { "SpawnLocation", { "AllowTeamChangeOnTouch", "Duration", "Enabled", "Neutral", "TeamColor" } }, { "Model", { "PrimaryPart", "WorldPivot", "LevelOfDetail", "ModelStreamingMode" } }, { "GuiObject", { "Position", "Size", "AnchorPoint", "Rotation", "Visible", "ZIndex", "LayoutOrder", "BackgroundColor3", "BackgroundTransparency", "BorderColor3", "BorderSizePixel", "BorderMode", "ClipsDescendants", "Active", "Selectable", "SizeConstraint", "AutomaticSize", "AbsolutePosition", "AbsoluteSize" } }, { "LayerCollector", { "Enabled", "ResetOnSpawn", "ZIndexBehavior" } }, { "ScreenGui", { "DisplayOrder", "IgnoreGuiInset", "ClipToDeviceSafeArea" } }, { "BillboardGui", { "Adornee", "AlwaysOnTop", "Size", "StudsOffset", "MaxDistance", "Active", "LightInfluence" } }, { "SurfaceGui", { "Adornee", "Face", "AlwaysOnTop", "CanvasSize", "PixelsPerStud", "SizingMode", "LightInfluence" } }, { "TextLabel", { "Text", "TextColor3", "TextSize", "TextScaled", "TextWrapped", "TextTransparency", "TextStrokeColor3", "TextStrokeTransparency", "TextXAlignment", "TextYAlignment", "Font", "FontFace", "RichText", "MaxVisibleGraphemes", "LineHeight" } }, { "TextButton", { "Text", "TextColor3", "TextSize", "TextScaled", "TextWrapped", "TextTransparency", "TextStrokeColor3", "TextStrokeTransparency", "TextXAlignment", "TextYAlignment", "Font", "FontFace", "RichText", "MaxVisibleGraphemes", "LineHeight", "AutoButtonColor", "Modal", "Selected" } }, { "TextBox", { "Text", "TextColor3", "TextSize", "TextScaled", "TextWrapped", "TextTransparency", "TextStrokeColor3", "TextStrokeTransparency", "TextXAlignment", "TextYAlignment", "Font", "FontFace", "RichText", "MaxVisibleGraphemes", "LineHeight", "PlaceholderText", "PlaceholderColor3", "ClearTextOnFocus", "MultiLine", "TextEditable" } }, { "ImageLabel", { "Image", "ImageColor3", "ImageTransparency", "ImageRectOffset", "ImageRectSize", "ScaleType", "SliceCenter", "SliceScale", "TileSize", "ResampleMode" } }, { "ImageButton", { "Image", "ImageColor3", "ImageTransparency", "ImageRectOffset", "ImageRectSize", "ScaleType", "SliceCenter", "SliceScale", "TileSize", "ResampleMode", "AutoButtonColor", "HoverImage", "PressedImage" } }, { "ScrollingFrame", { "CanvasSize", "CanvasPosition", "AutomaticCanvasSize", "ScrollBarThickness", "ScrollBarImageColor3", "ScrollBarImageTransparency", "ScrollingDirection", "ScrollingEnabled", "ElasticBehavior" } }, { "UIListLayout", { "FillDirection", "HorizontalAlignment", "VerticalAlignment", "SortOrder", "Padding", "Wraps", "HorizontalFlex", "VerticalFlex", "ItemLineAlignment" } }, { "UIGridLayout", { "CellPadding", "CellSize", "FillDirection", "FillDirectionMaxCells", "HorizontalAlignment", "VerticalAlignment", "SortOrder", "StartCorner" } }, { "UIPadding", { "PaddingTop", "PaddingBottom", "PaddingLeft", "PaddingRight" } }, { "UICorner", { "CornerRadius" } }, { "UIStroke", { "Color", "Thickness", "Transparency", "ApplyStrokeMode", "LineJoinMode", "Enabled" } }, { "UIAspectRatioConstraint", { "AspectRatio", "AspectType", "DominantAxis" } }, { "UISizeConstraint", { "MinSize", "MaxSize" } }, { "UIScale", { "Scale" } }, { "UIGradient", { "Color", "Transparency", "Offset", "Rotation", "Enabled" } }, { "Light", { "Enabled", "Brightness", "Color", "Shadows" } }, { "PointLight", { "Range" } }, { "SpotLight", { "Range", "Angle", "Face" } }, { "SurfaceLight", { "Range", "Angle", "Face" } }, { "Sound", { "SoundId", "Volume", "PlaybackSpeed", "Looped", "Playing", "TimePosition", "TimeLength", "RollOffMode", "RollOffMinDistance", "RollOffMaxDistance", "SoundGroup", "PlayOnRemove" } }, { "BaseScript", { "Enabled", "Disabled", "RunContext" } }, { "ValueBase", { "Value" } }, { "Humanoid", { "Health", "MaxHealth", "WalkSpeed", "JumpPower", "JumpHeight", "UseJumpPower", "HipHeight", "AutoRotate", "AutoJumpEnabled", "RigType", "DisplayName", "DisplayDistanceType", "HealthDisplayType", "BreakJointsOnDeath", "EvaluateStateMachine", "PlatformStand", "Sit", "FloorMaterial", "MoveDirection" } }, { "Attachment", { "Position", "Orientation", "CFrame", "Axis", "SecondaryAxis", "WorldPosition", "WorldCFrame", "Visible" } }, { "Constraint", { "Attachment0", "Attachment1", "Enabled", "Visible", "Color" } }, { "WeldConstraint", { "Part0", "Part1", "Enabled", "Active" } }, { "JointInstance", { "Part0", "Part1", "C0", "C1", "Enabled", "Active" } }, { "HingeConstraint", { "ActuatorType", "AngularVelocity", "MotorMaxAcceleration", "MotorMaxTorque", "ServoMaxTorque", "TargetAngle", "LimitsEnabled", "LowerAngle", "UpperAngle", "Restitution" } }, { "SpringConstraint", { "Damping", "FreeLength", "Stiffness", "MaxForce", "LimitsEnabled", "MinLength", "MaxLength", "Coils", "Radius" } }, { "RopeConstraint", { "Length", "Restitution", "Thickness", "WinchEnabled", "WinchForce", "WinchSpeed", "WinchTarget" } }, { "RodConstraint", { "Length", "Thickness", "LimitsEnabled", "LimitAngle0", "LimitAngle1" } }, { "AlignPosition", { "Mode", "Position", "MaxForce", "MaxVelocity", "Responsiveness", "RigidityEnabled", "ApplyAtCenterOfMass" } }, { "AlignOrientation", { "Mode", "CFrame", "MaxTorque", "MaxAngularVelocity", "Responsiveness", "RigidityEnabled" } }, { "LinearVelocity", { "VelocityConstraintMode", "VectorVelocity", "LineDirection", "LineVelocity", "MaxForce", "RelativeTo" } }, { "AngularVelocity", { "AngularVelocity", "MaxTorque", "RelativeTo" } }, { "ProximityPrompt", { "ActionText", "ObjectText", "KeyboardKeyCode", "HoldDuration", "MaxActivationDistance", "Enabled", "RequiresLineOfSight", "Exclusivity", "Style", "UIOffset" } }, { "ClickDetector", { "MaxActivationDistance", "CursorIcon" } }, { "ParticleEmitter", { "Enabled", "Texture", "Color", "Size", "Transparency", "Lifetime", "Rate", "Speed", "SpreadAngle", "EmissionDirection", "LightEmission", "LightInfluence", "LockedToPart" } }, { "Beam", { "Attachment0", "Attachment1", "Enabled", "Color", "Transparency", "Width0", "Width1", "Texture", "TextureLength", "TextureSpeed", "CurveSize0", "CurveSize1", "FaceCamera", "Segments" } }, { "Trail", { "Attachment0", "Attachment1", "Enabled", "Color", "Transparency", "Lifetime", "MinLength", "FaceCamera", "Texture", "WidthScale" } }, { "Decal", { "Texture", "Color3", "Transparency", "Face", "ZIndex" } }, { "Texture", { "StudsPerTileU", "StudsPerTileV", "OffsetStudsU", "OffsetStudsV" } }, { "SpecialMesh", { "MeshType", "MeshId", "TextureId", "Scale", "Offset", "VertexColor" } }, { "Highlight", { "Enabled", "Adornee", "DepthMode", "FillColor", "FillTransparency", "OutlineColor", "OutlineTransparency" } }, { "Camera", { "CFrame", "Focus", "CameraType", "CameraSubject", "FieldOfView", "ViewportSize" } }, { "Team", { "TeamColor", "AutoAssignable" } }, { "Tool", { "CanBeDropped", "Enabled", "Grip", "ManualActivationOnly", "RequiresHandle", "ToolTip", "TextureId" } }, { "Animation", { "AnimationId" } }, { "Atmosphere", { "Density", "Offset", "Color", "Decay", "Glare", "Haze" } }, { "Sky", { "CelestialBodiesShown", "MoonAngularSize", "SunAngularSize", "StarCount", "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" } }, { "Lighting", { "Ambient", "OutdoorAmbient", "Brightness", "ClockTime", "TimeOfDay", "GeographicLatitude", "ColorShift_Bottom", "ColorShift_Top", "EnvironmentDiffuseScale", "EnvironmentSpecularScale", "ExposureCompensation", "FogColor", "FogEnd", "FogStart", "GlobalShadows", "ShadowSoftness", "Technology" } }, { "Workspace", { "Gravity", "FallenPartsDestroyHeight", "AirDensity", "GlobalWind", "StreamingEnabled", "StreamingMinRadius", "StreamingTargetRadius", "CurrentCamera", "DistributedGameTime" } }, { "Terrain", { "WaterColor", "WaterReflectance", "WaterTransparency", "WaterWaveSize", "WaterWaveSpeed", "Decoration" } }, { "StarterPlayer", { "CharacterWalkSpeed", "CharacterJumpPower", "CharacterJumpHeight", "CharacterUseJumpPower", "AutoJumpEnabled", "CameraMode", "CameraMaxZoomDistance", "CameraMinZoomDistance", "DevCameraOcclusionMode", "EnableMouseLockOption", "LoadCharacterAppearance" } }, { "Players", { "MaxPlayers", "CharacterAutoLoads", "RespawnTime" } }, { "SoundService", { "AmbientReverb", "DistanceFactor", "DopplerScale", "RolloffScale", "RespectFilteringEnabled" } } }
+local reflectionCache = {}
+local reflectionChecked = false
+local reflectionService
+local function getReflectionService()
+	if not reflectionChecked then
+		reflectionChecked = true
+		local ok, svc = pcall(function()
+			return game:GetService("ReflectionService")
+		end)
+		if ok then
+			reflectionService = svc
+		end
+	end
+	return reflectionService
+end
+local function tryReflectProperties(className)
+	local _className = className
+	local cached = reflectionCache[_className]
+	if cached ~= nil then
+		return cached
+	end
+	local svc = getReflectionService()
+	if svc == nil then
+		return nil
+	end
+	local ok, rawList = pcall(function()
+		return svc:GetPropertiesOfClass(className)
+	end)
+	if not ok or not (type(rawList) == "table") then
+		return nil
+	end
+	local names = {}
+	local seen = {}
+	for _, entry in rawList do
+		if not isRecord(entry) then
+			continue
+		end
+		local name = entry.Name
+		if not (type(name) == "string") or SKIP_DEFAULT_PROPERTIES[name] ~= nil or seen[name] ~= nil then
+			continue
+		end
+		local display = entry.Display
+		if isRecord(display) and display.Deprecated == true then
+			continue
+		end
+		local permits = entry.Permits
+		if isRecord(permits) and permits.Read == nil then
+			continue
+		end
+		seen[name] = true
+		table.insert(names, name)
+	end
+	if #names == 0 then
+		return nil
+	end
+	local _className_1 = className
+	reflectionCache[_className_1] = names
+	return names
+end
+local function getPropertyNamesForInstance(instance)
+	local okClass, className = pcall(function()
+		return instance.ClassName
+	end)
+	if okClass and type(className) == "string" then
+		local reflected = tryReflectProperties(className)
+		if reflected ~= nil then
+			return reflected
+		end
+	end
+	local names = {}
+	local seen = {}
+	for _, _binding in FALLBACK_PROPERTIES do
+		local baseClass = _binding[1]
+		local props = _binding[2]
+		local okIsA, matches = pcall(function()
+			return instance:IsA(baseClass)
+		end)
+		if okIsA and matches then
+			for _1, prop in props do
+				if not (seen[prop] ~= nil) then
+					seen[prop] = true
+					table.insert(names, prop)
+				end
+			end
+		end
+	end
+	return names
+end
+local function readProperty(instance, propName)
+	return pcall(function()
+		return instance[propName]
+	end)
+end
+local function writeProperty(instance, propName, value)
+	return pcall(function()
+		instance[propName] = value
+	end)
+end
+return {
+	getPropertyNamesForInstance = getPropertyNamesForInstance,
+	readProperty = readProperty,
+	writeProperty = writeProperty,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX17"><Properties><string name="Name">values</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent, "context")
+local fail = _context.fail
+local isArray = _context.isArray
+local isRecord = _context.isRecord
+local _paths = TS.import(script, script.Parent, "paths")
+local resolvePath = _paths.resolvePath
+local tryInstanceToPath = _paths.tryInstanceToPath
+local HttpService = game:GetService("HttpService")
+-- Per-session sentinel with no Lua pattern magic characters so JSONEncode can emit JSON null.
+local nullHex = string.gsub(HttpService:GenerateGUID(false), "%-", "")
+local NULL_SENTINEL = `__DUCKY_NULL_{nullHex}__`
+local NULL_SENTINEL_QUOTED = `"{NULL_SENTINEL}"`
+local MAX_TABLE_DEPTH = 16
+local function encodeJson(payload)
+	local ok, raw = pcall(function()
+		return HttpService:JSONEncode(payload)
+	end)
+	if not ok then
+		return false, tostring(raw)
+	end
+	local withNulls = string.gsub(raw, NULL_SENTINEL_QUOTED, "null")
+	return true, withNulls
+end
+local function encodeNumber(n)
+	if n ~= n then
+		return {
+			t = "number",
+			v = "nan",
+		}
+	end
+	if n == math.huge then
+		return {
+			t = "number",
+			v = "inf",
+		}
+	end
+	if n == -math.huge then
+		return {
+			t = "number",
+			v = "-inf",
+		}
+	end
+	return n
+end
+local function encodeEnumItem(item)
+	local full = tostring(item)
+	local short = if string.sub(full, 1, 5) == "Enum." then string.sub(full, 6) else `{tostring(item.EnumType)}.{item.Name}`
+	return {
+		t = "EnumItem",
+		v = short,
+	}
+end
+local function encodeValue(value, depth, seen)
+	if depth == nil then
+		depth = 0
+	end
+	if value == nil then
+		return {
+			t = "nil",
+			v = NULL_SENTINEL,
+		}
+	end
+	local _value = value
+	local _condition = type(_value) == "boolean"
+	if not _condition then
+		local _value_1 = value
+		_condition = type(_value_1) == "string"
+	end
+	if _condition then
+		return value
+	end
+	local _value_1 = value
+	if type(_value_1) == "number" then
+		return encodeNumber(value)
+	end
+	local _value_2 = value
+	if typeof(_value_2) == "Vector3" then
+		return {
+			t = "Vector3",
+			v = { encodeNumber(value.X), encodeNumber(value.Y), encodeNumber(value.Z) },
+		}
+	end
+	local _value_3 = value
+	if typeof(_value_3) == "Vector2" then
+		return {
+			t = "Vector2",
+			v = { encodeNumber(value.X), encodeNumber(value.Y) },
+		}
+	end
+	local _value_4 = value
+	if typeof(_value_4) == "CFrame" then
+		local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = value:GetComponents()
+		return {
+			t = "CFrame",
+			v = { encodeNumber(x), encodeNumber(y), encodeNumber(z), encodeNumber(r00), encodeNumber(r01), encodeNumber(r02), encodeNumber(r10), encodeNumber(r11), encodeNumber(r12), encodeNumber(r20), encodeNumber(r21), encodeNumber(r22) },
+		}
+	end
+	local _value_5 = value
+	if typeof(_value_5) == "Color3" then
+		return {
+			t = "Color3",
+			v = { encodeNumber(value.R), encodeNumber(value.G), encodeNumber(value.B) },
+		}
+	end
+	local _value_6 = value
+	if typeof(_value_6) == "UDim" then
+		return {
+			t = "UDim",
+			v = { encodeNumber(value.Scale), encodeNumber(value.Offset) },
+		}
+	end
+	local _value_7 = value
+	if typeof(_value_7) == "UDim2" then
+		return {
+			t = "UDim2",
+			v = { encodeNumber(value.X.Scale), encodeNumber(value.X.Offset), encodeNumber(value.Y.Scale), encodeNumber(value.Y.Offset) },
+		}
+	end
+	local _value_8 = value
+	if typeof(_value_8) == "BrickColor" then
+		return {
+			t = "BrickColor",
+			v = value.Name,
+		}
+	end
+	local _value_9 = value
+	if typeof(_value_9) == "EnumItem" then
+		return encodeEnumItem(value)
+	end
+	local _value_10 = value
+	if typeof(_value_10) == "NumberRange" then
+		return {
+			t = "NumberRange",
+			v = { encodeNumber(value.Min), encodeNumber(value.Max) },
+		}
+	end
+	local _value_11 = value
+	if typeof(_value_11) == "Instance" then
+		local path = tryInstanceToPath(value)
+		if path ~= nil then
+			return {
+				t = "Instance",
+				v = path,
+			}
+		end
+		return {
+			t = "DetachedInstance",
+			v = tostring(value),
+		}
+	end
+	local _value_12 = value
+	if type(_value_12) == "table" then
+		local visited = seen or {}
+		local tblObj = value
+		if depth &gt;= MAX_TABLE_DEPTH or visited[tblObj] ~= nil then
+			return {
+				t = "table",
+				v = tostring(value),
+			}
+		end
+		visited[tblObj] = true
+		if isArray(value) then
+			local out = {}
+			for i = 0, #value - 1 do
+				local _arg0 = encodeValue(value[i + 1], depth + 1, visited)
+				table.insert(out, _arg0)
+			end
+			visited[tblObj] = nil
+			return out
+		end
+		if isRecord(value) then
+			local out = {}
+			for k, v in pairs(value) do
+				out[k] = encodeValue(v, depth + 1, visited)
+			end
+			visited[tblObj] = nil
+			return out
+		end
+		visited[tblObj] = nil
+		return {
+			t = "table",
+			v = tostring(value),
+		}
+	end
+	local _object = {}
+	local _left = "t"
+	local _value_13 = value
+	_object[_left] = typeof(_value_13)
+	_object.v = tostring(value)
+	return _object
+end
+local function isInstanceRefValue(raw)
+	return isRecord(raw) and raw.t == "Instance"
+end
+local function decodeNumberComponent(raw, label)
+	local _raw = raw
+	if type(_raw) == "number" then
+		return raw
+	end
+	if isRecord(raw) and raw.t == "number" then
+		local v = raw.v
+		if v == "nan" then
+			return 0 / 0
+		end
+		if v == "inf" then
+			return math.huge
+		end
+		if v == "-inf" then
+			return -math.huge
+		end
+		if type(v) == "number" then
+			return v
+		end
+	end
+	local _exp = label
+	local _raw_1 = raw
+	fail(`Expected numeric value for {_exp}, got {typeof(_raw_1)}.`)
+end
+local function decodeNumberTuple(raw, expectedLen, typeName)
+	if not isArray(raw) or #raw ~= expectedLen then
+		fail(`Expected {typeName} value to be an array of {expectedLen} numbers.`)
+	end
+	local out = {}
+	do
+		local i = 0
+		local _shouldIncrement = false
+		while true do
+			if _shouldIncrement then
+				i += 1
+			else
+				_shouldIncrement = true
+			end
+			if not (i &lt; expectedLen) then
+				break
+			end
+			local _arg0 = decodeNumberComponent(raw[i + 1], `{typeName}[{i}]`)
+			table.insert(out, _arg0)
+		end
+	end
+	return out
+end
+local function resolveEnumItemFromString(spec)
+	local parts = string.split(spec, ".")
+	local enumName
+	local itemName
+	if #parts == 2 then
+		enumName = parts[1]
+		itemName = parts[2]
+	elseif #parts == 3 and parts[1] == "Enum" then
+		enumName = parts[2]
+		itemName = parts[3]
+	else
+		fail(`Invalid EnumItem "{spec}". Expected "EnumType.ItemName", e.g. "Material.Wood".`)
+	end
+	local okEnum, enumObj = pcall(function()
+		return Enum[enumName]
+	end)
+	if not okEnum or enumObj == nil then
+		fail(`Unknown Enum type "{enumName}" in "{spec}".`)
+	end
+	local okItem, item = pcall(function()
+		return enumObj:FromName(itemName)
+	end)
+	if not okItem or item == nil then
+		fail(`Unknown item "{itemName}" in Enum.{enumName}.`)
+	end
+	return item
+end
+local function resolveEnumStringForExisting(raw, enumType)
+	local okDirect, direct = pcall(function()
+		return enumType:FromName(raw)
+	end)
+	if okDirect and direct ~= nil then
+		return direct
+	end
+	if (string.find(raw, ".", 1, true)) ~= nil then
+		return resolveEnumItemFromString(raw)
+	end
+	fail(`"{raw}" is not a valid Enum.{tostring(enumType)} item.`)
+end
+local function decodeValue(raw, existingValue)
+	if raw == nil then
+		return nil
+	end
+	local _raw = raw
+	local _condition = type(_raw) == "boolean"
+	if not _condition then
+		local _raw_1 = raw
+		_condition = type(_raw_1) == "number"
+	end
+	if _condition then
+		return raw
+	end
+	local _raw_1 = raw
+	if type(_raw_1) == "string" then
+		local _existingValue = existingValue
+		if typeof(_existingValue) == "EnumItem" then
+			return resolveEnumStringForExisting(raw, existingValue.EnumType)
+		end
+		return raw
+	end
+	if not isRecord(raw) then
+		local _raw_2 = raw
+		fail(`Unsupported property value of type {typeof(_raw_2)}. Use JSON primitives or \{"t":"&lt;type&gt;","v":...\}.`)
+	end
+	local tag = raw.t
+	if not (type(tag) == "string") then
+		fail(`Expected tagged value object with string field "t".`)
+	end
+	local val = raw.v
+	if tag == "nil" then
+		return nil
+	end
+	if tag == "number" then
+		return decodeNumberComponent(raw, "number")
+	end
+	if tag == "Vector3" then
+		local nums = decodeNumberTuple(val, 3, "Vector3")
+		return Vector3.new(nums[1], nums[2], nums[3])
+	end
+	if tag == "Vector2" then
+		local nums = decodeNumberTuple(val, 2, "Vector2")
+		return Vector2.new(nums[1], nums[2])
+	end
+	if tag == "CFrame" then
+		local nums = decodeNumberTuple(val, 12, "CFrame")
+		return CFrame.new(nums[1], nums[2], nums[3], nums[4], nums[5], nums[6], nums[7], nums[8], nums[9], nums[10], nums[11], nums[12])
+	end
+	if tag == "Color3" then
+		local nums = decodeNumberTuple(val, 3, "Color3")
+		return Color3.new(nums[1], nums[2], nums[3])
+	end
+	if tag == "UDim" then
+		local nums = decodeNumberTuple(val, 2, "UDim")
+		return UDim.new(nums[1], nums[2])
+	end
+	if tag == "UDim2" then
+		local nums = decodeNumberTuple(val, 4, "UDim2")
+		return UDim2.new(nums[1], nums[2], nums[3], nums[4])
+	end
+	if tag == "BrickColor" then
+		if not (type(val) == "string") then
+			fail(`Expected BrickColor value to be a color name string.`)
+		end
+		return BrickColor.new(val)
+	end
+	if tag == "EnumItem" then
+		if not (type(val) == "string") then
+			fail(`Expected EnumItem value to be a string like "Material.Wood".`)
+		end
+		return resolveEnumItemFromString(val)
+	end
+	if tag == "NumberRange" then
+		local nums = decodeNumberTuple(val, 2, "NumberRange")
+		if nums[1] &gt; nums[2] then
+			fail(`Invalid NumberRange: min ({nums[1]}) cannot be greater than max ({nums[2]}).`)
+		end
+		return NumberRange.new(nums[1], nums[2])
+	end
+	if tag == "Instance" then
+		if val == nil then
+			return nil
+		end
+		return resolvePath(val, "Instance value")
+	end
+	fail(`Unsupported value type "{tag}" for writing.`)
+end
+return {
+	encodeJson = encodeJson,
+	encodeValue = encodeValue,
+	isInstanceRefValue = isInstanceRefValue,
+	decodeValue = decodeValue,
+}
+</ProtectedString></Properties></Item>
+<Item class="Folder" referent="RBX2"><Properties><string name="Name">include</string></Properties><Item class="ModuleScript" referent="RBX0"><Properties><string name="Name">Promise</string><ProtectedString name="Source">--[[
+	An implementation of Promises similar to Promise/A+.
+]]
+
+local ERROR_NON_PROMISE_IN_LIST = "Non-promise value passed into %s at index %s"
+local ERROR_NON_LIST = "Please pass a list of promises to %s"
+local ERROR_NON_FUNCTION = "Please pass a handler function to %s!"
+local MODE_KEY_METATABLE = { __mode = "k" }
+
+local function isCallable(value)
+	if type(value) == "function" then
+		return true
+	end
+
+	if type(value) == "table" then
+		local metatable = getmetatable(value)
+		if metatable and type(rawget(metatable, "__call")) == "function" then
+			return true
+		end
+	end
+
+	return false
+end
+
+--[[
+	Creates an enum dictionary with some metamethods to prevent common mistakes.
+]]
+local function makeEnum(enumName, members)
+	local enum = {}
+
+	for _, memberName in ipairs(members) do
+		enum[memberName] = memberName
+	end
+
+	return setmetatable(enum, {
+		__index = function(_, k)
+			error(string.format("%s is not in %s!", k, enumName), 2)
+		end,
+		__newindex = function()
+			error(string.format("Creating new members in %s is not allowed!", enumName), 2)
+		end,
+	})
+end
+
+--[=[
+	An object to represent runtime errors that occur during execution.
+	Promises that experience an error like this will be rejected with
+	an instance of this object.
+
+	@class Error
+]=]
+local Error
+do
+	Error = {
+		Kind = makeEnum("Promise.Error.Kind", {
+			"ExecutionError",
+			"AlreadyCancelled",
+			"NotResolvedInTime",
+			"TimedOut",
+		}),
+	}
+	Error.__index = Error
+
+	function Error.new(options, parent)
+		options = options or {}
+		return setmetatable({
+			error = tostring(options.error) or "[This error has no error text.]",
+			trace = options.trace,
+			context = options.context,
+			kind = options.kind,
+			parent = parent,
+			createdTick = os.clock(),
+			createdTrace = debug.traceback(),
+		}, Error)
+	end
+
+	function Error.is(anything)
+		if type(anything) == "table" then
+			local metatable = getmetatable(anything)
+
+			if type(metatable) == "table" then
+				return rawget(anything, "error") ~= nil and type(rawget(metatable, "extend")) == "function"
+			end
+		end
+
+		return false
+	end
+
+	function Error.isKind(anything, kind)
+		assert(kind ~= nil, "Argument #2 to Promise.Error.isKind must not be nil")
+
+		return Error.is(anything) and anything.kind == kind
+	end
+
+	function Error:extend(options)
+		options = options or {}
+
+		options.kind = options.kind or self.kind
+
+		return Error.new(options, self)
+	end
+
+	function Error:getErrorChain()
+		local runtimeErrors = { self }
+
+		while runtimeErrors[#runtimeErrors].parent do
+			table.insert(runtimeErrors, runtimeErrors[#runtimeErrors].parent)
+		end
+
+		return runtimeErrors
+	end
+
+	function Error:__tostring()
+		local errorStrings = {
+			string.format("-- Promise.Error(%s) --", self.kind or "?"),
+		}
+
+		for _, runtimeError in ipairs(self:getErrorChain()) do
+			table.insert(
+				errorStrings,
+				table.concat({
+					runtimeError.trace or runtimeError.error,
+					runtimeError.context,
+				}, "\n")
+			)
+		end
+
+		return table.concat(errorStrings, "\n")
+	end
+end
+
+--[[
+	Packs a number of arguments into a table and returns its length.
+
+	Used to cajole varargs without dropping sparse values.
+]]
+local function pack(...)
+	return select("#", ...), { ... }
+end
+
+--[[
+	Returns first value (success), and packs all following values.
+]]
+local function packResult(success, ...)
+	return success, select("#", ...), { ... }
+end
+
+local function makeErrorHandler(traceback)
+	assert(traceback ~= nil, "traceback is nil")
+
+	return function(err)
+		-- If the error object is already a table, forward it directly.
+		-- Should we extend the error here and add our own trace?
+
+		if type(err) == "table" then
+			return err
+		end
+
+		return Error.new({
+			error = err,
+			kind = Error.Kind.ExecutionError,
+			trace = debug.traceback(tostring(err), 2),
+			context = "Promise created at:\n\n" .. traceback,
+		})
+	end
+end
+
+--[[
+	Calls a Promise executor with error handling.
+]]
+local function runExecutor(traceback, callback, ...)
+	return packResult(xpcall(callback, makeErrorHandler(traceback), ...))
+end
+
+--[[
+	Creates a function that invokes a callback with correct error handling and
+	resolution mechanisms.
+]]
+local function createAdvancer(traceback, callback, resolve, reject)
+	return function(...)
+		local ok, resultLength, result = runExecutor(traceback, callback, ...)
+
+		if ok then
+			resolve(unpack(result, 1, resultLength))
+		else
+			reject(result[1])
+		end
+	end
+end
+
+local function isEmpty(t)
+	return next(t) == nil
+end
+
+--[=[
+	An enum value used to represent the Promise's status.
+	@interface Status
+	@tag enum
+	@within Promise
+	.Started "Started" -- The Promise is executing, and not settled yet.
+	.Resolved "Resolved" -- The Promise finished successfully.
+	.Rejected "Rejected" -- The Promise was rejected.
+	.Cancelled "Cancelled" -- The Promise was cancelled before it finished.
+]=]
+--[=[
+	@prop Status Status
+	@within Promise
+	@readonly
+	@tag enums
+	A table containing all members of the `Status` enum, e.g., `Promise.Status.Resolved`.
+]=]
+--[=[
+	A Promise is an object that represents a value that will exist in the future, but doesn't right now.
+	Promises allow you to then attach callbacks that can run once the value becomes available (known as *resolving*),
+	or if an error has occurred (known as *rejecting*).
+
+	@class Promise
+	@__index prototype
+]=]
+local Promise = {
+	Error = Error,
+	Status = makeEnum("Promise.Status", { "Started", "Resolved", "Rejected", "Cancelled" }),
+	_getTime = os.clock,
+	_timeEvent = game:GetService("RunService").Heartbeat,
+	_unhandledRejectionCallbacks = {},
+}
+Promise.prototype = {}
+Promise.__index = Promise.prototype
+
+function Promise._new(traceback, callback, parent)
+	if parent ~= nil and not Promise.is(parent) then
+		error("Argument #2 to Promise.new must be a promise or nil", 2)
+	end
+
+	local self = {
+		-- The executor thread.
+		_thread = nil,
+
+		-- Used to locate where a promise was created
+		_source = traceback,
+
+		_status = Promise.Status.Started,
+
+		-- A table containing a list of all results, whether success or failure.
+		-- Only valid if _status is set to something besides Started
+		_values = nil,
+
+		-- Lua doesn't like sparse arrays very much, so we explicitly store the
+		-- length of _values to handle middle nils.
+		_valuesLength = -1,
+
+		-- Tracks if this Promise has no error observers..
+		_unhandledRejection = true,
+
+		-- Queues representing functions we should invoke when we update!
+		_queuedResolve = {},
+		_queuedReject = {},
+		_queuedFinally = {},
+
+		-- The function to run when/if this promise is cancelled.
+		_cancellationHook = nil,
+
+		-- The "parent" of this promise in a promise chain. Required for
+		-- cancellation propagation upstream.
+		_parent = parent,
+
+		-- Consumers are Promises that have chained onto this one.
+		-- We track them for cancellation propagation downstream.
+		_consumers = setmetatable({}, MODE_KEY_METATABLE),
+	}
+
+	if parent and parent._status == Promise.Status.Started then
+		parent._consumers[self] = true
+	end
+
+	setmetatable(self, Promise)
+
+	local function resolve(...)
+		self:_resolve(...)
+	end
+
+	local function reject(...)
+		self:_reject(...)
+	end
+
+	local function onCancel(cancellationHook)
+		if cancellationHook then
+			if self._status == Promise.Status.Cancelled then
+				cancellationHook()
+			else
+				self._cancellationHook = cancellationHook
+			end
+		end
+
+		return self._status == Promise.Status.Cancelled
+	end
+
+	self._thread = coroutine.create(function()
+		local ok, _, result = runExecutor(self._source, callback, resolve, reject, onCancel)
+
+		if not ok then
+			reject(result[1])
+		end
+	end)
+
+	task.spawn(self._thread)
+
+	return self
+end
+
+--[=[
+	Construct a new Promise that will be resolved or rejected with the given callbacks.
+
+	If you `resolve` with a Promise, it will be chained onto.
+
+	You can safely yield within the executor function and it will not block the creating thread.
+
+	```lua
+	local myFunction()
+		return Promise.new(function(resolve, reject, onCancel)
+			wait(1)
+			resolve("Hello world!")
+		end)
+	end
+
+	myFunction():andThen(print)
+	```
+
+	You do not need to use `pcall` within a Promise. Errors that occur during execution will be caught and turned into a rejection automatically. If `error()` is called with a table, that table will be the rejection value. Otherwise, string errors will be converted into `Promise.Error(Promise.Error.Kind.ExecutionError)` objects for tracking debug information.
+
+	You may register an optional cancellation hook by using the `onCancel` argument:
+
+	* This should be used to abort any ongoing operations leading up to the promise being settled.
+	* Call the `onCancel` function with a function callback as its only argument to set a hook which will in turn be called when/if the promise is cancelled.
+	* `onCancel` returns `true` if the Promise was already cancelled when you called `onCancel`.
+	* Calling `onCancel` with no argument will not override a previously set cancellation hook, but it will still return `true` if the Promise is currently cancelled.
+	* You can set the cancellation hook at any time before resolving.
+	* When a promise is cancelled, calls to `resolve` or `reject` will be ignored, regardless of if you set a cancellation hook or not.
+
+	:::caution
+	If the Promise is cancelled, the `executor` thread is closed with `coroutine.close` after the cancellation hook is called.
+
+	You must perform any cleanup code in the cancellation hook: any time your executor yields, it **may never resume**.
+	:::
+
+	@param executor (resolve: (...: any) -&gt; (), reject: (...: any) -&gt; (), onCancel: (abortHandler?: () -&gt; ()) -&gt; boolean) -&gt; ()
+	@return Promise
+]=]
+function Promise.new(executor)
+	return Promise._new(debug.traceback(nil, 2), executor)
+end
+
+function Promise:__tostring()
+	return string.format("Promise(%s)", self._status)
+end
+
+--[=[
+	The same as [Promise.new](/api/Promise#new), except execution begins after the next `Heartbeat` event.
+
+	This is a spiritual replacement for `spawn`, but it does not suffer from the same [issues](https://eryn.io/gist/3db84579866c099cdd5bb2ff37947cec) as `spawn`.
+
+	```lua
+	local function waitForChild(instance, childName, timeout)
+	  return Promise.defer(function(resolve, reject)
+		local child = instance:WaitForChild(childName, timeout)
+
+		;(child and resolve or reject)(child)
+	  end)
+	end
+	```
+
+	@param executor (resolve: (...: any) -&gt; (), reject: (...: any) -&gt; (), onCancel: (abortHandler?: () -&gt; ()) -&gt; boolean) -&gt; ()
+	@return Promise
+]=]
+function Promise.defer(executor)
+	local traceback = debug.traceback(nil, 2)
+	local promise
+	promise = Promise._new(traceback, function(resolve, reject, onCancel)
+		local connection
+		connection = Promise._timeEvent:Connect(function()
+			connection:Disconnect()
+			local ok, _, result = runExecutor(traceback, executor, resolve, reject, onCancel)
+
+			if not ok then
+				reject(result[1])
+			end
+		end)
+	end)
+
+	return promise
+end
+
+-- Backwards compatibility
+Promise.async = Promise.defer
+
+--[=[
+	Creates an immediately resolved Promise with the given value.
+
+	```lua
+	-- Example using Promise.resolve to deliver cached values:
+	function getSomething(name)
+		if cache[name] then
+			return Promise.resolve(cache[name])
+		else
+			return Promise.new(function(resolve, reject)
+				local thing = getTheThing()
+				cache[name] = thing
+
+				resolve(thing)
+			end)
+		end
+	end
+	```
+
+	@param ... any
+	@return Promise&lt;...any&gt;
+]=]
+function Promise.resolve(...)
+	local length, values = pack(...)
+	return Promise._new(debug.traceback(nil, 2), function(resolve)
+		resolve(unpack(values, 1, length))
+	end)
+end
+
+--[=[
+	Creates an immediately rejected Promise with the given value.
+
+	:::caution
+	Something needs to consume this rejection (i.e. `:catch()` it), otherwise it will emit an unhandled Promise rejection warning on the next frame. Thus, you should not create and store rejected Promises for later use. Only create them on-demand as needed.
+	:::
+
+	@param ... any
+	@return Promise&lt;...any&gt;
+]=]
+function Promise.reject(...)
+	local length, values = pack(...)
+	return Promise._new(debug.traceback(nil, 2), function(_, reject)
+		reject(unpack(values, 1, length))
+	end)
+end
+
+--[[
+	Runs a non-promise-returning function as a Promise with the
+  given arguments.
+]]
+function Promise._try(traceback, callback, ...)
+	local valuesLength, values = pack(...)
+
+	return Promise._new(traceback, function(resolve)
+		resolve(callback(unpack(values, 1, valuesLength)))
+	end)
+end
+
+--[=[
+	Begins a Promise chain, calling a function and returning a Promise resolving with its return value. If the function errors, the returned Promise will be rejected with the error. You can safely yield within the Promise.try callback.
+
+	:::info
+	`Promise.try` is similar to [Promise.promisify](#promisify), except the callback is invoked immediately instead of returning a new function.
+	:::
+
+	```lua
+	Promise.try(function()
+		return math.random(1, 2) == 1 and "ok" or error("Oh an error!")
+	end)
+		:andThen(function(text)
+			print(text)
+		end)
+		:catch(function(err)
+			warn("Something went wrong")
+		end)
+	```
+
+	@param callback (...: T...) -&gt; ...any
+	@param ... T... -- Additional arguments passed to `callback`
+	@return Promise
+]=]
+function Promise.try(callback, ...)
+	return Promise._try(debug.traceback(nil, 2), callback, ...)
+end
+
+--[[
+	Returns a new promise that:
+		* is resolved when all input promises resolve
+		* is rejected if ANY input promises reject
+]]
+function Promise._all(traceback, promises, amount)
+	if type(promises) ~= "table" then
+		error(string.format(ERROR_NON_LIST, "Promise.all"), 3)
+	end
+
+	-- We need to check that each value is a promise here so that we can produce
+	-- a proper error rather than a rejected promise with our error.
+	for i, promise in pairs(promises) do
+		if not Promise.is(promise) then
+			error(string.format(ERROR_NON_PROMISE_IN_LIST, "Promise.all", tostring(i)), 3)
+		end
+	end
+
+	-- If there are no values then return an already resolved promise.
+	if #promises == 0 or amount == 0 then
+		return Promise.resolve({})
+	end
+
+	return Promise._new(traceback, function(resolve, reject, onCancel)
+		-- An array to contain our resolved values from the given promises.
+		local resolvedValues = {}
+		local newPromises = {}
+
+		-- Keep a count of resolved promises because just checking the resolved
+		-- values length wouldn't account for promises that resolve with nil.
+		local resolvedCount = 0
+		local rejectedCount = 0
+		local done = false
+
+		local function cancel()
+			for _, promise in ipairs(newPromises) do
+				promise:cancel()
+			end
+		end
+
+		-- Called when a single value is resolved and resolves if all are done.
+		local function resolveOne(i, ...)
+			if done then
+				return
+			end
+
+			resolvedCount = resolvedCount + 1
+
+			if amount == nil then
+				resolvedValues[i] = ...
+			else
+				resolvedValues[resolvedCount] = ...
+			end
+
+			if resolvedCount &gt;= (amount or #promises) then
+				done = true
+				resolve(resolvedValues)
+				cancel()
+			end
+		end
+
+		onCancel(cancel)
+
+		-- We can assume the values inside `promises` are all promises since we
+		-- checked above.
+		for i, promise in ipairs(promises) do
+			newPromises[i] = promise:andThen(function(...)
+				resolveOne(i, ...)
+			end, function(...)
+				rejectedCount = rejectedCount + 1
+
+				if amount == nil or #promises - rejectedCount &lt; amount then
+					cancel()
+					done = true
+
+					reject(...)
+				end
+			end)
+		end
+
+		if done then
+			cancel()
+		end
+	end)
+end
+
+--[=[
+	Accepts an array of Promises and returns a new promise that:
+	* is resolved after all input promises resolve.
+	* is rejected if *any* input promises reject.
+
+	:::info
+	Only the first return value from each promise will be present in the resulting array.
+	:::
+
+	After any input Promise rejects, all other input Promises that are still pending will be cancelled if they have no other consumers.
+
+	```lua
+	local promises = {
+		returnsAPromise("example 1"),
+		returnsAPromise("example 2"),
+		returnsAPromise("example 3"),
+	}
+
+	return Promise.all(promises)
+	```
+
+	@param promises {Promise&lt;T&gt;}
+	@return Promise&lt;{T}&gt;
+]=]
+function Promise.all(promises)
+	return Promise._all(debug.traceback(nil, 2), promises)
+end
+
+--[=[
+	Folds an array of values or promises into a single value. The array is traversed sequentially.
+
+	The reducer function can return a promise or value directly. Each iteration receives the resolved value from the previous, and the first receives your defined initial value.
+
+	The folding will stop at the first rejection encountered.
+	```lua
+	local basket = {"blueberry", "melon", "pear", "melon"}
+	Promise.fold(basket, function(cost, fruit)
+		if fruit == "blueberry" then
+			return cost -- blueberries are free!
+		else
+			-- call a function that returns a promise with the fruit price
+			return fetchPrice(fruit):andThen(function(fruitCost)
+				return cost + fruitCost
+			end)
+		end
+	end, 0)
+	```
+
+	@since v3.1.0
+	@param list {T | Promise&lt;T&gt;}
+	@param reducer (accumulator: U, value: T, index: number) -&gt; U | Promise&lt;U&gt;
+	@param initialValue U
+]=]
+function Promise.fold(list, reducer, initialValue)
+	assert(type(list) == "table", "Bad argument #1 to Promise.fold: must be a table")
+	assert(isCallable(reducer), "Bad argument #2 to Promise.fold: must be a function")
+
+	local accumulator = Promise.resolve(initialValue)
+	return Promise.each(list, function(resolvedElement, i)
+		accumulator = accumulator:andThen(function(previousValueResolved)
+			return reducer(previousValueResolved, resolvedElement, i)
+		end)
+	end):andThen(function()
+		return accumulator
+	end)
+end
+
+--[=[
+	Accepts an array of Promises and returns a Promise that is resolved as soon as `count` Promises are resolved from the input array. The resolved array values are in the order that the Promises resolved in. When this Promise resolves, all other pending Promises are cancelled if they have no other consumers.
+
+	`count` 0 results in an empty array. The resultant array will never have more than `count` elements.
+
+	```lua
+	local promises = {
+		returnsAPromise("example 1"),
+		returnsAPromise("example 2"),
+		returnsAPromise("example 3"),
+	}
+
+	return Promise.some(promises, 2) -- Only resolves with first 2 promises to resolve
+	```
+
+	@param promises {Promise&lt;T&gt;}
+	@param count number
+	@return Promise&lt;{T}&gt;
+]=]
+function Promise.some(promises, count)
+	assert(type(count) == "number", "Bad argument #2 to Promise.some: must be a number")
+
+	return Promise._all(debug.traceback(nil, 2), promises, count)
+end
+
+--[=[
+	Accepts an array of Promises and returns a Promise that is resolved as soon as *any* of the input Promises resolves. It will reject only if *all* input Promises reject. As soon as one Promises resolves, all other pending Promises are cancelled if they have no other consumers.
+
+	Resolves directly with the value of the first resolved Promise. This is essentially [[Promise.some]] with `1` count, except the Promise resolves with the value directly instead of an array with one element.
+
+	```lua
+	local promises = {
+		returnsAPromise("example 1"),
+		returnsAPromise("example 2"),
+		returnsAPromise("example 3"),
+	}
+
+	return Promise.any(promises) -- Resolves with first value to resolve (only rejects if all 3 rejected)
+	```
+
+	@param promises {Promise&lt;T&gt;}
+	@return Promise&lt;T&gt;
+]=]
+function Promise.any(promises)
+	return Promise._all(debug.traceback(nil, 2), promises, 1):andThen(function(values)
+		return values[1]
+	end)
+end
+
+--[=[
+	Accepts an array of Promises and returns a new Promise that resolves with an array of in-place Statuses when all input Promises have settled. This is equivalent to mapping `promise:finally` over the array of Promises.
+
+	```lua
+	local promises = {
+		returnsAPromise("example 1"),
+		returnsAPromise("example 2"),
+		returnsAPromise("example 3"),
+	}
+
+	return Promise.allSettled(promises)
+	```
+
+	@param promises {Promise&lt;T&gt;}
+	@return Promise&lt;{Status}&gt;
+]=]
+function Promise.allSettled(promises)
+	if type(promises) ~= "table" then
+		error(string.format(ERROR_NON_LIST, "Promise.allSettled"), 2)
+	end
+
+	-- We need to check that each value is a promise here so that we can produce
+	-- a proper error rather than a rejected promise with our error.
+	for i, promise in pairs(promises) do
+		if not Promise.is(promise) then
+			error(string.format(ERROR_NON_PROMISE_IN_LIST, "Promise.allSettled", tostring(i)), 2)
+		end
+	end
+
+	-- If there are no values then return an already resolved promise.
+	if #promises == 0 then
+		return Promise.resolve({})
+	end
+
+	return Promise._new(debug.traceback(nil, 2), function(resolve, _, onCancel)
+		-- An array to contain our resolved values from the given promises.
+		local fates = {}
+		local newPromises = {}
+
+		-- Keep a count of resolved promises because just checking the resolved
+		-- values length wouldn't account for promises that resolve with nil.
+		local finishedCount = 0
+
+		-- Called when a single value is resolved and resolves if all are done.
+		local function resolveOne(i, ...)
+			finishedCount = finishedCount + 1
+
+			fates[i] = ...
+
+			if finishedCount &gt;= #promises then
+				resolve(fates)
+			end
+		end
+
+		onCancel(function()
+			for _, promise in ipairs(newPromises) do
+				promise:cancel()
+			end
+		end)
+
+		-- We can assume the values inside `promises` are all promises since we
+		-- checked above.
+		for i, promise in ipairs(promises) do
+			newPromises[i] = promise:finally(function(...)
+				resolveOne(i, ...)
+			end)
+		end
+	end)
+end
+
+--[=[
+	Accepts an array of Promises and returns a new promise that is resolved or rejected as soon as any Promise in the array resolves or rejects.
+
+	:::warning
+	If the first Promise to settle from the array settles with a rejection, the resulting Promise from `race` will reject.
+
+	If you instead want to tolerate rejections, and only care about at least one Promise resolving, you should use [Promise.any](#any) or [Promise.some](#some) instead.
+	:::
+
+	All other Promises that don't win the race will be cancelled if they have no other consumers.
+
+	```lua
+	local promises = {
+		returnsAPromise("example 1"),
+		returnsAPromise("example 2"),
+		returnsAPromise("example 3"),
+	}
+
+	return Promise.race(promises) -- Only returns 1st value to resolve or reject
+	```
+
+	@param promises {Promise&lt;T&gt;}
+	@return Promise&lt;T&gt;
+]=]
+function Promise.race(promises)
+	assert(type(promises) == "table", string.format(ERROR_NON_LIST, "Promise.race"))
+
+	for i, promise in pairs(promises) do
+		assert(Promise.is(promise), string.format(ERROR_NON_PROMISE_IN_LIST, "Promise.race", tostring(i)))
+	end
+
+	return Promise._new(debug.traceback(nil, 2), function(resolve, reject, onCancel)
+		local newPromises = {}
+		local finished = false
+
+		local function cancel()
+			for _, promise in ipairs(newPromises) do
+				promise:cancel()
+			end
+		end
+
+		local function finalize(callback)
+			return function(...)
+				cancel()
+				finished = true
+				return callback(...)
+			end
+		end
+
+		if onCancel(finalize(reject)) then
+			return
+		end
+
+		for i, promise in ipairs(promises) do
+			newPromises[i] = promise:andThen(finalize(resolve), finalize(reject))
+		end
+
+		if finished then
+			cancel()
+		end
+	end)
+end
+
+--[=[
+	Iterates serially over the given an array of values, calling the predicate callback on each value before continuing.
+
+	If the predicate returns a Promise, we wait for that Promise to resolve before moving on to the next item
+	in the array.
+
+	:::info
+	`Promise.each` is similar to `Promise.all`, except the Promises are ran in order instead of all at once.
+
+	But because Promises are eager, by the time they are created, they're already running. Thus, we need a way to defer creation of each Promise until a later time.
+
+	The predicate function exists as a way for us to operate on our data instead of creating a new closure for each Promise. If you would prefer, you can pass in an array of functions, and in the predicate, call the function and return its return value.
+	:::
+
+	```lua
+	Promise.each({
+		"foo",
+		"bar",
+		"baz",
+		"qux"
+	}, function(value, index)
+		return Promise.delay(1):andThen(function()
+		print(("%d) Got %s!"):format(index, value))
+		end)
+	end)
+
+	--[[
+		(1 second passes)
+		&gt; 1) Got foo!
+		(1 second passes)
+		&gt; 2) Got bar!
+		(1 second passes)
+		&gt; 3) Got baz!
+		(1 second passes)
+		&gt; 4) Got qux!
+	]]
+	```
+
+	If the Promise a predicate returns rejects, the Promise from `Promise.each` is also rejected with the same value.
+
+	If the array of values contains a Promise, when we get to that point in the list, we wait for the Promise to resolve before calling the predicate with the value.
+
+	If a Promise in the array of values is already Rejected when `Promise.each` is called, `Promise.each` rejects with that value immediately (the predicate callback will never be called even once). If a Promise in the list is already Cancelled when `Promise.each` is called, `Promise.each` rejects with `Promise.Error(Promise.Error.Kind.AlreadyCancelled`). If a Promise in the array of values is Started at first, but later rejects, `Promise.each` will reject with that value and iteration will not continue once iteration encounters that value.
+
+	Returns a Promise containing an array of the returned/resolved values from the predicate for each item in the array of values.
+
+	If this Promise returned from `Promise.each` rejects or is cancelled for any reason, the following are true:
+	- Iteration will not continue.
+	- Any Promises within the array of values will now be cancelled if they have no other consumers.
+	- The Promise returned from the currently active predicate will be cancelled if it hasn't resolved yet.
+
+	@since 3.0.0
+	@param list {T | Promise&lt;T&gt;}
+	@param predicate (value: T, index: number) -&gt; U | Promise&lt;U&gt;
+	@return Promise&lt;{U}&gt;
+]=]
+function Promise.each(list, predicate)
+	assert(type(list) == "table", string.format(ERROR_NON_LIST, "Promise.each"))
+	assert(isCallable(predicate), string.format(ERROR_NON_FUNCTION, "Promise.each"))
+
+	return Promise._new(debug.traceback(nil, 2), function(resolve, reject, onCancel)
+		local results = {}
+		local promisesToCancel = {}
+
+		local cancelled = false
+
+		local function cancel()
+			for _, promiseToCancel in ipairs(promisesToCancel) do
+				promiseToCancel:cancel()
+			end
+		end
+
+		onCancel(function()
+			cancelled = true
+
+			cancel()
+		end)
+
+		-- We need to preprocess the list of values and look for Promises.
+		-- If we find some, we must register our andThen calls now, so that those Promises have a consumer
+		-- from us registered. If we don't do this, those Promises might get cancelled by something else
+		-- before we get to them in the series because it's not possible to tell that we plan to use it
+		-- unless we indicate it here.
+
+		local preprocessedList = {}
+
+		for index, value in ipairs(list) do
+			if Promise.is(value) then
+				if value:getStatus() == Promise.Status.Cancelled then
+					cancel()
+					return reject(Error.new({
+						error = "Promise is cancelled",
+						kind = Error.Kind.AlreadyCancelled,
+						context = string.format(
+							"The Promise that was part of the array at index %d passed into Promise.each was already cancelled when Promise.each began.\n\nThat Promise was created at:\n\n%s",
+							index,
+							value._source
+						),
+					}))
+				elseif value:getStatus() == Promise.Status.Rejected then
+					cancel()
+					return reject(select(2, value:await()))
+				end
+
+				-- Chain a new Promise from this one so we only cancel ours
+				local ourPromise = value:andThen(function(...)
+					return ...
+				end)
+
+				table.insert(promisesToCancel, ourPromise)
+				preprocessedList[index] = ourPromise
+			else
+				preprocessedList[index] = value
+			end
+		end
+
+		for index, value in ipairs(preprocessedList) do
+			if Promise.is(value) then
+				local success
+				success, value = value:await()
+
+				if not success then
+					cancel()
+					return reject(value)
+				end
+			end
+
+			if cancelled then
+				return
+			end
+
+			local predicatePromise = Promise.resolve(predicate(value, index))
+
+			table.insert(promisesToCancel, predicatePromise)
+
+			local success, result = predicatePromise:await()
+
+			if not success then
+				cancel()
+				return reject(result)
+			end
+
+			results[index] = result
+		end
+
+		resolve(results)
+	end)
+end
+
+--[=[
+	Checks whether the given object is a Promise via duck typing. This only checks if the object is a table and has an `andThen` method.
+
+	@param object any
+	@return boolean -- `true` if the given `object` is a Promise.
+]=]
+function Promise.is(object)
+	if type(object) ~= "table" then
+		return false
+	end
+
+	local objectMetatable = getmetatable(object)
+
+	if objectMetatable == Promise then
+		-- The Promise came from this library.
+		return true
+	elseif objectMetatable == nil then
+		-- No metatable, but we should still chain onto tables with andThen methods
+		return isCallable(object.andThen)
+	elseif
+		type(objectMetatable) == "table"
+		and type(rawget(objectMetatable, "__index")) == "table"
+		and isCallable(rawget(rawget(objectMetatable, "__index"), "andThen"))
+	then
+		-- Maybe this came from a different or older Promise library.
+		return true
+	end
+
+	return false
+end
+
+--[=[
+	Wraps a function that yields into one that returns a Promise.
+
+	Any errors that occur while executing the function will be turned into rejections.
+
+	:::info
+	`Promise.promisify` is similar to [Promise.try](#try), except the callback is returned as a callable function instead of being invoked immediately.
+	:::
+
+	```lua
+	local sleep = Promise.promisify(wait)
+
+	sleep(1):andThen(print)
+	```
+
+	```lua
+	local isPlayerInGroup = Promise.promisify(function(player, groupId)
+		return player:IsInGroup(groupId)
+	end)
+	```
+
+	@param callback (...: any) -&gt; ...any
+	@return (...: any) -&gt; Promise
+]=]
+function Promise.promisify(callback)
+	return function(...)
+		return Promise._try(debug.traceback(nil, 2), callback, ...)
+	end
+end
+
+--[=[
+	Returns a Promise that resolves after `seconds` seconds have passed. The Promise resolves with the actual amount of time that was waited.
+
+	This function is **not** a wrapper around `wait`. `Promise.delay` uses a custom scheduler which provides more accurate timing. As an optimization, cancelling this Promise instantly removes the task from the scheduler.
+
+	:::warning
+	Passing `NaN`, infinity, or a number less than 1/60 is equivalent to passing 1/60.
+	:::
+
+	```lua
+		Promise.delay(5):andThenCall(print, "This prints after 5 seconds")
+	```
+
+	@function delay
+	@within Promise
+	@param seconds number
+	@return Promise&lt;number&gt;
+]=]
+do
+	-- uses a sorted doubly linked list (queue) to achieve O(1) remove operations and O(n) for insert
+
+	-- the initial node in the linked list
+	local first
+	local connection
+
+	function Promise.delay(seconds)
+		assert(type(seconds) == "number", "Bad argument #1 to Promise.delay, must be a number.")
+		-- If seconds is -INF, INF, NaN, or less than 1 / 60, assume seconds is 1 / 60.
+		-- This mirrors the behavior of wait()
+		if not (seconds &gt;= 1 / 60) or seconds == math.huge then
+			seconds = 1 / 60
+		end
+
+		return Promise._new(debug.traceback(nil, 2), function(resolve, _, onCancel)
+			local startTime = Promise._getTime()
+			local endTime = startTime + seconds
+
+			local node = {
+				resolve = resolve,
+				startTime = startTime,
+				endTime = endTime,
+			}
+
+			if connection == nil then -- first is nil when connection is nil
+				first = node
+				connection = Promise._timeEvent:Connect(function()
+					local threadStart = Promise._getTime()
+
+					while first ~= nil and first.endTime &lt; threadStart do
+						local current = first
+						first = current.next
+
+						if first == nil then
+							connection:Disconnect()
+							connection = nil
+						else
+							first.previous = nil
+						end
+
+						current.resolve(Promise._getTime() - current.startTime)
+					end
+				end)
+			else -- first is non-nil
+				if first.endTime &lt; endTime then -- if `node` should be placed after `first`
+					-- we will insert `node` between `current` and `next`
+					-- (i.e. after `current` if `next` is nil)
+					local current = first
+					local next = current.next
+
+					while next ~= nil and next.endTime &lt; endTime do
+						current = next
+						next = current.next
+					end
+
+					-- `current` must be non-nil, but `next` could be `nil` (i.e. last item in list)
+					current.next = node
+					node.previous = current
+
+					if next ~= nil then
+						node.next = next
+						next.previous = node
+					end
+				else
+					-- set `node` to `first`
+					node.next = first
+					first.previous = node
+					first = node
+				end
+			end
+
+			onCancel(function()
+				-- remove node from queue
+				local next = node.next
+
+				if first == node then
+					if next == nil then -- if `node` is the first and last
+						connection:Disconnect()
+						connection = nil
+					else -- if `node` is `first` and not the last
+						next.previous = nil
+					end
+					first = next
+				else
+					local previous = node.previous
+					-- since `node` is not `first`, then we know `previous` is non-nil
+					previous.next = next
+
+					if next ~= nil then
+						next.previous = previous
+					end
+				end
+			end)
+		end)
+	end
+end
+
+--[=[
+	Returns a new Promise that resolves if the chained Promise resolves within `seconds` seconds, or rejects if execution time exceeds `seconds`. The chained Promise will be cancelled if the timeout is reached.
+
+	Rejects with `rejectionValue` if it is non-nil. If a `rejectionValue` is not given, it will reject with a `Promise.Error(Promise.Error.Kind.TimedOut)`. This can be checked with [[Error.isKind]].
+
+	```lua
+	getSomething():timeout(5):andThen(function(something)
+		-- got something and it only took at max 5 seconds
+	end):catch(function(e)
+		-- Either getting something failed or the time was exceeded.
+
+		if Promise.Error.isKind(e, Promise.Error.Kind.TimedOut) then
+			warn("Operation timed out!")
+		else
+			warn("Operation encountered an error!")
+		end
+	end)
+	```
+
+	Sugar for:
+
+	```lua
+	Promise.race({
+		Promise.delay(seconds):andThen(function()
+			return Promise.reject(
+				rejectionValue == nil
+				and Promise.Error.new({ kind = Promise.Error.Kind.TimedOut })
+				or rejectionValue
+			)
+		end),
+		promise
+	})
+	```
+
+	@param seconds number
+	@param rejectionValue? any -- The value to reject with if the timeout is reached
+	@return Promise
+]=]
+function Promise.prototype:timeout(seconds, rejectionValue)
+	local traceback = debug.traceback(nil, 2)
+
+	return Promise.race({
+		Promise.delay(seconds):andThen(function()
+			return Promise.reject(rejectionValue == nil and Error.new({
+				kind = Error.Kind.TimedOut,
+				error = "Timed out",
+				context = string.format(
+					"Timeout of %d seconds exceeded.\n:timeout() called at:\n\n%s",
+					seconds,
+					traceback
+				),
+			}) or rejectionValue)
+		end),
+		self,
+	})
+end
+
+--[=[
+	Returns the current Promise status.
+
+	@return Status
+]=]
+function Promise.prototype:getStatus()
+	return self._status
+end
+
+--[[
+	Creates a new promise that receives the result of this promise.
+
+	The given callbacks are invoked depending on that result.
+]]
+function Promise.prototype:_andThen(traceback, successHandler, failureHandler)
+	self._unhandledRejection = false
+
+	-- If we are already cancelled, we return a cancelled Promise
+	if self._status == Promise.Status.Cancelled then
+		local promise = Promise.new(function() end)
+		promise:cancel()
+
+		return promise
+	end
+
+	-- Create a new promise to follow this part of the chain
+	return Promise._new(traceback, function(resolve, reject, onCancel)
+		-- Our default callbacks just pass values onto the next promise.
+		-- This lets success and failure cascade correctly!
+
+		local successCallback = resolve
+		if successHandler then
+			successCallback = createAdvancer(traceback, successHandler, resolve, reject)
+		end
+
+		local failureCallback = reject
+		if failureHandler then
+			failureCallback = createAdvancer(traceback, failureHandler, resolve, reject)
+		end
+
+		if self._status == Promise.Status.Started then
+			-- If we haven't resolved yet, put ourselves into the queue
+			table.insert(self._queuedResolve, successCallback)
+			table.insert(self._queuedReject, failureCallback)
+
+			onCancel(function()
+				-- These are guaranteed to exist because the cancellation handler is guaranteed to only
+				-- be called at most once
+				if self._status == Promise.Status.Started then
+					table.remove(self._queuedResolve, table.find(self._queuedResolve, successCallback))
+					table.remove(self._queuedReject, table.find(self._queuedReject, failureCallback))
+				end
+			end)
+		elseif self._status == Promise.Status.Resolved then
+			-- This promise has already resolved! Trigger success immediately.
+			successCallback(unpack(self._values, 1, self._valuesLength))
+		elseif self._status == Promise.Status.Rejected then
+			-- This promise died a terrible death! Trigger failure immediately.
+			failureCallback(unpack(self._values, 1, self._valuesLength))
+		end
+	end, self)
+end
+
+--[=[
+	Chains onto an existing Promise and returns a new Promise.
+
+	:::warning
+	Within the failure handler, you should never assume that the rejection value is a string. Some rejections within the Promise library are represented by [[Error]] objects. If you want to treat it as a string for debugging, you should call `tostring` on it first.
+	:::
+
+	You can return a Promise from the success or failure handler and it will be chained onto.
+
+	Calling `andThen` on a cancelled Promise returns a cancelled Promise.
+
+	:::tip
+	If the Promise returned by `andThen` is cancelled, `successHandler` and `failureHandler` will not run.
+
+	To run code no matter what, use [Promise:finally].
+	:::
+
+	@param successHandler (...: any) -&gt; ...any
+	@param failureHandler? (...: any) -&gt; ...any
+	@return Promise&lt;...any&gt;
+]=]
+function Promise.prototype:andThen(successHandler, failureHandler)
+	assert(successHandler == nil or isCallable(successHandler), string.format(ERROR_NON_FUNCTION, "Promise:andThen"))
+	assert(failureHandler == nil or isCallable(failureHandler), string.format(ERROR_NON_FUNCTION, "Promise:andThen"))
+
+	return self:_andThen(debug.traceback(nil, 2), successHandler, failureHandler)
+end
+
+--[=[
+	Shorthand for `Promise:andThen(nil, failureHandler)`.
+
+	Returns a Promise that resolves if the `failureHandler` worked without encountering an additional error.
+
+	:::warning
+	Within the failure handler, you should never assume that the rejection value is a string. Some rejections within the Promise library are represented by [[Error]] objects. If you want to treat it as a string for debugging, you should call `tostring` on it first.
+	:::
+
+	Calling `catch` on a cancelled Promise returns a cancelled Promise.
+
+	:::tip
+	If the Promise returned by `catch` is cancelled,  `failureHandler` will not run.
+
+	To run code no matter what, use [Promise:finally].
+	:::
+
+	@param failureHandler (...: any) -&gt; ...any
+	@return Promise&lt;...any&gt;
+]=]
+function Promise.prototype:catch(failureHandler)
+	assert(failureHandler == nil or isCallable(failureHandler), string.format(ERROR_NON_FUNCTION, "Promise:catch"))
+	return self:_andThen(debug.traceback(nil, 2), nil, failureHandler)
+end
+
+--[=[
+	Similar to [Promise.andThen](#andThen), except the return value is the same as the value passed to the handler. In other words, you can insert a `:tap` into a Promise chain without affecting the value that downstream Promises receive.
+
+	```lua
+		getTheValue()
+		:tap(print)
+		:andThen(function(theValue)
+			print("Got", theValue, "even though print returns nil!")
+		end)
+	```
+
+	If you return a Promise from the tap handler callback, its value will be discarded but `tap` will still wait until it resolves before passing the original value through.
+
+	@param tapHandler (...: any) -&gt; ...any
+	@return Promise&lt;...any&gt;
+]=]
+function Promise.prototype:tap(tapHandler)
+	assert(isCallable(tapHandler), string.format(ERROR_NON_FUNCTION, "Promise:tap"))
+	return self:_andThen(debug.traceback(nil, 2), function(...)
+		local callbackReturn = tapHandler(...)
+
+		if Promise.is(callbackReturn) then
+			local length, values = pack(...)
+			return callbackReturn:andThen(function()
+				return unpack(values, 1, length)
+			end)
+		end
+
+		return ...
+	end)
+end
+
+--[=[
+	Attaches an `andThen` handler to this Promise that calls the given callback with the predefined arguments. The resolved value is discarded.
+
+	```lua
+		promise:andThenCall(someFunction, "some", "arguments")
+	```
+
+	This is sugar for
+
+	```lua
+		promise:andThen(function()
+		return someFunction("some", "arguments")
+		end)
+	```
+
+	@param callback (...: any) -&gt; any
+	@param ...? any -- Additional arguments which will be passed to `callback`
+	@return Promise
+]=]
+function Promise.prototype:andThenCall(callback, ...)
+	assert(isCallable(callback), string.format(ERROR_NON_FUNCTION, "Promise:andThenCall"))
+	local length, values = pack(...)
+	return self:_andThen(debug.traceback(nil, 2), function()
+		return callback(unpack(values, 1, length))
+	end)
+end
+
+--[=[
+	Attaches an `andThen` handler to this Promise that discards the resolved value and returns the given value from it.
+
+	```lua
+		promise:andThenReturn("some", "values")
+	```
+
+	This is sugar for
+
+	```lua
+		promise:andThen(function()
+			return "some", "values"
+		end)
+	```
+
+	:::caution
+	Promises are eager, so if you pass a Promise to `andThenReturn`, it will begin executing before `andThenReturn` is reached in the chain. Likewise, if you pass a Promise created from [[Promise.reject]] into `andThenReturn`, it's possible that this will trigger the unhandled rejection warning. If you need to return a Promise, it's usually best practice to use [[Promise.andThen]].
+	:::
+
+	@param ... any -- Values to return from the function
+	@return Promise
+]=]
+function Promise.prototype:andThenReturn(...)
+	local length, values = pack(...)
+	return self:_andThen(debug.traceback(nil, 2), function()
+		return unpack(values, 1, length)
+	end)
+end
+
+--[=[
+	Cancels this promise, preventing the promise from resolving or rejecting. Does not do anything if the promise is already settled.
+
+	Cancellations will propagate upwards and downwards through chained promises.
+
+	Promises will only be cancelled if all of their consumers are also cancelled. This is to say that if you call `andThen` twice on the same promise, and you cancel only one of the child promises, it will not cancel the parent promise until the other child promise is also cancelled.
+
+	```lua
+		promise:cancel()
+	```
+]=]
+function Promise.prototype:cancel()
+	if self._status ~= Promise.Status.Started then
+		return
+	end
+
+	self._status = Promise.Status.Cancelled
+
+	if self._cancellationHook then
+		self._cancellationHook()
+	end
+
+	coroutine.close(self._thread)
+
+	if self._parent then
+		self._parent:_consumerCancelled(self)
+	end
+
+	for child in pairs(self._consumers) do
+		child:cancel()
+	end
+
+	self:_finalize()
+end
+
+--[[
+	Used to decrease the number of consumers by 1, and if there are no more,
+	cancel this promise.
+]]
+function Promise.prototype:_consumerCancelled(consumer)
+	if self._status ~= Promise.Status.Started then
+		return
+	end
+
+	self._consumers[consumer] = nil
+
+	if next(self._consumers) == nil then
+		self:cancel()
+	end
+end
+
+--[[
+	Used to set a handler for when the promise resolves, rejects, or is
+	cancelled.
+]]
+function Promise.prototype:_finally(traceback, finallyHandler)
+	self._unhandledRejection = false
+
+	local promise = Promise._new(traceback, function(resolve, reject, onCancel)
+		local handlerPromise
+
+		onCancel(function()
+			-- The finally Promise is not a proper consumer of self. We don't care about the resolved value.
+			-- All we care about is running at the end. Therefore, if self has no other consumers, it's safe to
+			-- cancel. We don't need to hold out cancelling just because there's a finally handler.
+			self:_consumerCancelled(self)
+
+			if handlerPromise then
+				handlerPromise:cancel()
+			end
+		end)
+
+		local finallyCallback = resolve
+		if finallyHandler then
+			finallyCallback = function(...)
+				local callbackReturn = finallyHandler(...)
+
+				if Promise.is(callbackReturn) then
+					handlerPromise = callbackReturn
+
+					callbackReturn
+						:finally(function(status)
+							if status ~= Promise.Status.Rejected then
+								resolve(self)
+							end
+						end)
+						:catch(function(...)
+							reject(...)
+						end)
+				else
+					resolve(self)
+				end
+			end
+		end
+
+		if self._status == Promise.Status.Started then
+			-- The promise is not settled, so queue this.
+			table.insert(self._queuedFinally, finallyCallback)
+		else
+			-- The promise already settled or was cancelled, run the callback now.
+			finallyCallback(self._status)
+		end
+	end)
+
+	return promise
+end
+
+--[=[
+	Set a handler that will be called regardless of the promise's fate. The handler is called when the promise is
+	resolved, rejected, *or* cancelled.
+
+	Returns a new Promise that:
+	- resolves with the same values that this Promise resolves with.
+	- rejects with the same values that this Promise rejects with.
+	- is cancelled if this Promise is cancelled.
+
+	If the value you return from the handler is a Promise:
+	- We wait for the Promise to resolve, but we ultimately discard the resolved value.
+	- If the returned Promise rejects, the Promise returned from `finally` will reject with the rejected value from the
+	*returned* promise.
+	- If the `finally` Promise is cancelled, and you returned a Promise from the handler, we cancel that Promise too.
+
+	Otherwise, the return value from the `finally` handler is entirely discarded.
+
+	:::note Cancellation
+	As of Promise v4, `Promise:finally` does not count as a consumer of the parent Promise for cancellation purposes.
+	This means that if all of a Promise's consumers are cancelled and the only remaining callbacks are finally handlers,
+	the Promise is cancelled and the finally callbacks run then and there.
+
+	Cancellation still propagates through the `finally` Promise though: if you cancel the `finally` Promise, it can cancel
+	its parent Promise if it had no other consumers. Likewise, if the parent Promise is cancelled, the `finally` Promise
+	will also be cancelled.
+	:::
+
+	```lua
+	local thing = createSomething()
+
+	doSomethingWith(thing)
+		:andThen(function()
+			print("It worked!")
+			-- do something..
+		end)
+		:catch(function()
+			warn("Oh no it failed!")
+		end)
+		:finally(function()
+			-- either way, destroy thing
+
+			thing:Destroy()
+		end)
+
+	```
+
+	@param finallyHandler (status: Status) -&gt; ...any
+	@return Promise&lt;...any&gt;
+]=]
+function Promise.prototype:finally(finallyHandler)
+	assert(finallyHandler == nil or isCallable(finallyHandler), string.format(ERROR_NON_FUNCTION, "Promise:finally"))
+	return self:_finally(debug.traceback(nil, 2), finallyHandler)
+end
+
+--[=[
+	Same as `andThenCall`, except for `finally`.
+
+	Attaches a `finally` handler to this Promise that calls the given callback with the predefined arguments.
+
+	@param callback (...: any) -&gt; any
+	@param ...? any -- Additional arguments which will be passed to `callback`
+	@return Promise
+]=]
+function Promise.prototype:finallyCall(callback, ...)
+	assert(isCallable(callback), string.format(ERROR_NON_FUNCTION, "Promise:finallyCall"))
+	local length, values = pack(...)
+	return self:_finally(debug.traceback(nil, 2), function()
+		return callback(unpack(values, 1, length))
+	end)
+end
+
+--[=[
+	Attaches a `finally` handler to this Promise that discards the resolved value and returns the given value from it.
+
+	```lua
+		promise:finallyReturn("some", "values")
+	```
+
+	This is sugar for
+
+	```lua
+		promise:finally(function()
+			return "some", "values"
+		end)
+	```
+
+	@param ... any -- Values to return from the function
+	@return Promise
+]=]
+function Promise.prototype:finallyReturn(...)
+	local length, values = pack(...)
+	return self:_finally(debug.traceback(nil, 2), function()
+		return unpack(values, 1, length)
+	end)
+end
+
+--[=[
+	Yields the current thread until the given Promise completes. Returns the Promise's status, followed by the values that the promise resolved or rejected with.
+
+	@yields
+	@return Status -- The Status representing the fate of the Promise
+	@return ...any -- The values the Promise resolved or rejected with.
+]=]
+function Promise.prototype:awaitStatus()
+	self._unhandledRejection = false
+
+	if self._status == Promise.Status.Started then
+		local thread = coroutine.running()
+
+		self
+			:finally(function()
+				task.spawn(thread)
+			end)
+			-- The finally promise can propagate rejections, so we attach a catch handler to prevent the unhandled
+			-- rejection warning from appearing
+			:catch(
+				function() end
+			)
+
+		coroutine.yield()
+	end
+
+	if self._status == Promise.Status.Resolved then
+		return self._status, unpack(self._values, 1, self._valuesLength)
+	elseif self._status == Promise.Status.Rejected then
+		return self._status, unpack(self._values, 1, self._valuesLength)
+	end
+
+	return self._status
+end
+
+local function awaitHelper(status, ...)
+	return status == Promise.Status.Resolved, ...
+end
+
+--[=[
+	Yields the current thread until the given Promise completes. Returns true if the Promise resolved, followed by the values that the promise resolved or rejected with.
+
+	:::caution
+	If the Promise gets cancelled, this function will return `false`, which is indistinguishable from a rejection. If you need to differentiate, you should use [[Promise.awaitStatus]] instead.
+	:::
+
+	```lua
+		local worked, value = getTheValue():await()
+
+	if worked then
+		print("got", value)
+	else
+		warn("it failed")
+	end
+	```
+
+	@yields
+	@return boolean -- `true` if the Promise successfully resolved
+	@return ...any -- The values the Promise resolved or rejected with.
+]=]
+function Promise.prototype:await()
+	return awaitHelper(self:awaitStatus())
+end
+
+local function expectHelper(status, ...)
+	if status ~= Promise.Status.Resolved then
+		error((...) == nil and "Expected Promise rejected with no value." or (...), 3)
+	end
+
+	return ...
+end
+
+--[=[
+	Yields the current thread until the given Promise completes. Returns the values that the promise resolved with.
+
+	```lua
+	local worked = pcall(function()
+		print("got", getTheValue():expect())
+	end)
+
+	if not worked then
+		warn("it failed")
+	end
+	```
+
+	This is essentially sugar for:
+
+	```lua
+	select(2, assert(promise:await()))
+	```
+
+	**Errors** if the Promise rejects or gets cancelled.
+
+	@error any -- Errors with the rejection value if this Promise rejects or gets cancelled.
+	@yields
+	@return ...any -- The values the Promise resolved with.
+]=]
+function Promise.prototype:expect()
+	return expectHelper(self:awaitStatus())
+end
+
+-- Backwards compatibility
+Promise.prototype.awaitValue = Promise.prototype.expect
+
+--[[
+	Intended for use in tests.
+
+	Similar to await(), but instead of yielding if the promise is unresolved,
+	_unwrap will throw. This indicates an assumption that a promise has
+	resolved.
+]]
+function Promise.prototype:_unwrap()
+	if self._status == Promise.Status.Started then
+		error("Promise has not resolved or rejected.", 2)
+	end
+
+	local success = self._status == Promise.Status.Resolved
+
+	return success, unpack(self._values, 1, self._valuesLength)
+end
+
+function Promise.prototype:_resolve(...)
+	if self._status ~= Promise.Status.Started then
+		if Promise.is((...)) then
+			(...):_consumerCancelled(self)
+		end
+		return
+	end
+
+	-- If the resolved value was a Promise, we chain onto it!
+	if Promise.is((...)) then
+		-- Without this warning, arguments sometimes mysteriously disappear
+		if select("#", ...) &gt; 1 then
+			local message = string.format(
+				"When returning a Promise from andThen, extra arguments are " .. "discarded! See:\n\n%s",
+				self._source
+			)
+			warn(message)
+		end
+
+		local chainedPromise = ...
+
+		local promise = chainedPromise:andThen(function(...)
+			self:_resolve(...)
+		end, function(...)
+			local maybeRuntimeError = chainedPromise._values[1]
+
+			-- Backwards compatibility &lt; v2
+			if chainedPromise._error then
+				maybeRuntimeError = Error.new({
+					error = chainedPromise._error,
+					kind = Error.Kind.ExecutionError,
+					context = "[No stack trace available as this Promise originated from an older version of the Promise library (&lt; v2)]",
+				})
+			end
+
+			if Error.isKind(maybeRuntimeError, Error.Kind.ExecutionError) then
+				return self:_reject(maybeRuntimeError:extend({
+					error = "This Promise was chained to a Promise that errored.",
+					trace = "",
+					context = string.format(
+						"The Promise at:\n\n%s\n...Rejected because it was chained to the following Promise, which encountered an error:\n",
+						self._source
+					),
+				}))
+			end
+
+			self:_reject(...)
+		end)
+
+		if promise._status == Promise.Status.Cancelled then
+			self:cancel()
+		elseif promise._status == Promise.Status.Started then
+			-- Adopt ourselves into promise for cancellation propagation.
+			self._parent = promise
+			promise._consumers[self] = true
+		end
+
+		return
+	end
+
+	self._status = Promise.Status.Resolved
+	self._valuesLength, self._values = pack(...)
+
+	-- We assume that these callbacks will not throw errors.
+	for _, callback in ipairs(self._queuedResolve) do
+		coroutine.wrap(callback)(...)
+	end
+
+	self:_finalize()
+end
+
+function Promise.prototype:_reject(...)
+	if self._status ~= Promise.Status.Started then
+		return
+	end
+
+	self._status = Promise.Status.Rejected
+	self._valuesLength, self._values = pack(...)
+
+	-- If there are any rejection handlers, call those!
+	if not isEmpty(self._queuedReject) then
+		-- We assume that these callbacks will not throw errors.
+		for _, callback in ipairs(self._queuedReject) do
+			coroutine.wrap(callback)(...)
+		end
+	else
+		-- At this point, no one was able to observe the error.
+		-- An error handler might still be attached if the error occurred
+		-- synchronously. We'll wait one tick, and if there are still no
+		-- observers, then we should put a message in the console.
+
+		local err = tostring((...))
+
+		coroutine.wrap(function()
+			Promise._timeEvent:Wait()
+
+			-- Someone observed the error, hooray!
+			if not self._unhandledRejection then
+				return
+			end
+
+			-- Build a reasonable message
+			local message = string.format("Unhandled Promise rejection:\n\n%s\n\n%s", err, self._source)
+
+			for _, callback in ipairs(Promise._unhandledRejectionCallbacks) do
+				task.spawn(callback, self, unpack(self._values, 1, self._valuesLength))
+			end
+
+			if Promise.TEST then
+				-- Don't spam output when we're running tests.
+				return
+			end
+
+			warn(message)
+		end)()
+	end
+
+	self:_finalize()
+end
+
+--[[
+	Calls any :finally handlers. We need this to be a separate method and
+	queue because we must call all of the finally callbacks upon a success,
+	failure, *and* cancellation.
+]]
+function Promise.prototype:_finalize()
+	for _, callback in ipairs(self._queuedFinally) do
+		-- Purposefully not passing values to callbacks here, as it could be the
+		-- resolved values, or rejected errors. If the developer needs the values,
+		-- they should use :andThen or :catch explicitly.
+		coroutine.wrap(callback)(self._status)
+	end
+
+	self._queuedFinally = nil
+	self._queuedReject = nil
+	self._queuedResolve = nil
+
+	-- Clear references to other Promises to allow gc
+	if not Promise.TEST then
+		self._parent = nil
+		self._consumers = nil
+	end
+
+	task.defer(coroutine.close, self._thread)
+end
+
+--[=[
+	Chains a Promise from this one that is resolved if this Promise is already resolved, and rejected if it is not resolved at the time of calling `:now()`. This can be used to ensure your `andThen` handler occurs on the same frame as the root Promise execution.
+
+	```lua
+	doSomething()
+		:now()
+		:andThen(function(value)
+			print("Got", value, "synchronously.")
+		end)
+	```
+
+	If this Promise is still running, Rejected, or Cancelled, the Promise returned from `:now()` will reject with the `rejectionValue` if passed, otherwise with a `Promise.Error(Promise.Error.Kind.NotResolvedInTime)`. This can be checked with [[Error.isKind]].
+
+	@param rejectionValue? any -- The value to reject with if the Promise isn't resolved
+	@return Promise
+]=]
+function Promise.prototype:now(rejectionValue)
+	local traceback = debug.traceback(nil, 2)
+	if self._status == Promise.Status.Resolved then
+		return self:_andThen(traceback, function(...)
+			return ...
+		end)
+	else
+		return Promise.reject(rejectionValue == nil and Error.new({
+			kind = Error.Kind.NotResolvedInTime,
+			error = "This Promise was not resolved in time for :now()",
+			context = ":now() was called at:\n\n" .. traceback,
+		}) or rejectionValue)
+	end
+end
+
+--[=[
+	Repeatedly calls a Promise-returning function up to `times` number of times, until the returned Promise resolves.
+
+	If the amount of retries is exceeded, the function will return the latest rejected Promise.
+
+	```lua
+	local function canFail(a, b, c)
+		return Promise.new(function(resolve, reject)
+			-- do something that can fail
+
+			local failed, thing = doSomethingThatCanFail(a, b, c)
+
+			if failed then
+				reject("it failed")
+			else
+				resolve(thing)
+			end
+		end)
+	end
+
+	local MAX_RETRIES = 10
+	local value = Promise.retry(canFail, MAX_RETRIES, "foo", "bar", "baz") -- args to send to canFail
+	```
+
+	@since 3.0.0
+	@param callback (...: P) -&gt; Promise&lt;T&gt;
+	@param times number
+	@param ...? P
+	@return Promise&lt;T&gt;
+]=]
+function Promise.retry(callback, times, ...)
+	assert(isCallable(callback), "Parameter #1 to Promise.retry must be a function")
+	assert(type(times) == "number", "Parameter #2 to Promise.retry must be a number")
+
+	local args, length = { ... }, select("#", ...)
+
+	return Promise.resolve(callback(...)):catch(function(...)
+		if times &gt; 0 then
+			return Promise.retry(callback, times - 1, unpack(args, 1, length))
+		else
+			return Promise.reject(...)
+		end
+	end)
+end
+
+--[=[
+	Repeatedly calls a Promise-returning function up to `times` number of times, waiting `seconds` seconds between each
+	retry, until the returned Promise resolves.
+
+	If the amount of retries is exceeded, the function will return the latest rejected Promise.
+
+	@since v3.2.0
+	@param callback (...: P) -&gt; Promise&lt;T&gt;
+	@param times number
+	@param seconds number
+	@param ...? P
+	@return Promise&lt;T&gt;
+]=]
+function Promise.retryWithDelay(callback, times, seconds, ...)
+	assert(isCallable(callback), "Parameter #1 to Promise.retry must be a function")
+	assert(type(times) == "number", "Parameter #2 (times) to Promise.retry must be a number")
+	assert(type(seconds) == "number", "Parameter #3 (seconds) to Promise.retry must be a number")
+
+	local args, length = { ... }, select("#", ...)
+
+	return Promise.resolve(callback(...)):catch(function(...)
+		if times &gt; 0 then
+			Promise.delay(seconds):await()
+
+			return Promise.retryWithDelay(callback, times - 1, seconds, unpack(args, 1, length))
+		else
+			return Promise.reject(...)
+		end
+	end)
+end
+
+--[=[
+	Converts an event into a Promise which resolves the next time the event fires.
+
+	The optional `predicate` callback, if passed, will receive the event arguments and should return `true` or `false`, based on if this fired event should resolve the Promise or not. If `true`, the Promise resolves. If `false`, nothing happens and the predicate will be rerun the next time the event fires.
+
+	The Promise will resolve with the event arguments.
+
+	:::tip
+	This function will work given any object with a `Connect` method. This includes all Roblox events.
+	:::
+
+	```lua
+	-- Creates a Promise which only resolves when `somePart` is touched
+	-- by a part named `"Something specific"`.
+	return Promise.fromEvent(somePart.Touched, function(part)
+		return part.Name == "Something specific"
+	end)
+	```
+
+	@since 3.0.0
+	@param event Event -- Any object with a `Connect` method. This includes all Roblox events.
+	@param predicate? (...: P) -&gt; boolean -- A function which determines if the Promise should resolve with the given value, or wait for the next event to check again.
+	@return Promise&lt;P&gt;
+]=]
+function Promise.fromEvent(event, predicate)
+	predicate = predicate or function()
+		return true
+	end
+
+	return Promise._new(debug.traceback(nil, 2), function(resolve, _, onCancel)
+		local connection
+		local shouldDisconnect = false
+
+		local function disconnect()
+			connection:Disconnect()
+			connection = nil
+		end
+
+		-- We use shouldDisconnect because if the callback given to Connect is called before
+		-- Connect returns, connection will still be nil. This happens with events that queue up
+		-- events when there's nothing connected, such as RemoteEvents
+
+		connection = event:Connect(function(...)
+			local callbackValue = predicate(...)
+
+			if callbackValue == true then
+				resolve(...)
+
+				if connection then
+					disconnect()
+				else
+					shouldDisconnect = true
+				end
+			elseif type(callbackValue) ~= "boolean" then
+				error("Promise.fromEvent predicate should always return a boolean")
+			end
+		end)
+
+		if shouldDisconnect and connection then
+			return disconnect()
+		end
+
+		onCancel(disconnect)
+	end)
+end
+
+--[=[
+	Registers a callback that runs when an unhandled rejection happens. An unhandled rejection happens when a Promise
+	is rejected, and the rejection is not observed with `:catch`.
+
+	The callback is called with the actual promise that rejected, followed by the rejection values.
+
+	@since v3.2.0
+	@param callback (promise: Promise, ...: any) -- A callback that runs when an unhandled rejection happens.
+	@return () -&gt; () -- Function that unregisters the `callback` when called
+]=]
+function Promise.onUnhandledRejection(callback)
+	table.insert(Promise._unhandledRejectionCallbacks, callback)
+
+	return function()
+		local index = table.find(Promise._unhandledRejectionCallbacks, callback)
+
+		if index then
+			table.remove(Promise._unhandledRejectionCallbacks, index)
+		end
+	end
+end
+
+return Promise
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX1"><Properties><string name="Name">RuntimeLib</string><ProtectedString name="Source">local Promise = require(script.Parent.Promise)
+
+local RunService = game:GetService("RunService")
+
+local OUTPUT_PREFIX = "roblox-ts: "
+local NODE_MODULES = "node_modules"
+local DEFAULT_SCOPE = "@rbxts"
+
+local TS = {}
+
+TS.Promise = Promise
+
+local function isPlugin(context)
+	return RunService:IsStudio() and context:FindFirstAncestorWhichIsA("Plugin") ~= nil
+end
+
+function TS.getModule(context, scope, moduleName)
+	-- legacy call signature
+	if moduleName == nil then
+		moduleName = scope
+		scope = DEFAULT_SCOPE
+	end
+
+	-- ensure modules have fully replicated
+	if RunService:IsRunning() and RunService:IsClient() and not isPlugin(context) and not game:IsLoaded() then
+		game.Loaded:Wait()
+	end
+
+	local object = context
+	repeat
+		local nodeModulesFolder = object:FindFirstChild(NODE_MODULES)
+		if nodeModulesFolder then
+			local scopeFolder = nodeModulesFolder:FindFirstChild(scope)
+			if scopeFolder then
+				local module = scopeFolder:FindFirstChild(moduleName)
+				if module then
+					return module
+				end
+			end
+		end
+		object = object.Parent
+	until object == nil
+
+	error(OUTPUT_PREFIX .. "Could not find module: " .. moduleName, 2)
+end
+
+-- This is a hash which TS.import uses as a kind of linked-list-like history of [Script who Loaded] -&gt; Library
+local currentlyLoading = {}
+local registeredLibraries = {}
+
+function TS.import(context, module, ...)
+	for i = 1, select("#", ...) do
+		module = module:WaitForChild((select(i, ...)))
+	end
+
+	if module.ClassName ~= "ModuleScript" then
+		error(OUTPUT_PREFIX .. "Failed to import! Expected ModuleScript, got " .. module.ClassName, 2)
+	end
+
+	currentlyLoading[context] = module
+
+	-- Check to see if a case like this occurs:
+	-- module -&gt; Module1 -&gt; Module2 -&gt; module
+
+	-- WHERE currentlyLoading[module] is Module1
+	-- and currentlyLoading[Module1] is Module2
+	-- and currentlyLoading[Module2] is module
+
+	local currentModule = module
+	local depth = 0
+
+	while currentModule do
+		depth = depth + 1
+		currentModule = currentlyLoading[currentModule]
+
+		if currentModule == module then
+			local str = currentModule.Name -- Get the string traceback
+
+			for _ = 1, depth do
+				currentModule = currentlyLoading[currentModule]
+				str = str .. "  ⇒ " .. currentModule.Name
+			end
+
+			error(OUTPUT_PREFIX .. "Failed to import! Detected a circular dependency chain: " .. str, 2)
+		end
+	end
+
+	if not registeredLibraries[module] then
+		if _G[module] then
+			error(
+				OUTPUT_PREFIX
+				.. "Invalid module access! Do you have multiple TS runtimes trying to import this? "
+				.. module:GetFullName(),
+				2
+			)
+		end
+
+		_G[module] = TS
+		registeredLibraries[module] = true -- register as already loaded for subsequent calls
+	end
+
+	local data = require(module)
+
+	if currentlyLoading[context] == module then -- Thread-safe cleanup!
+		currentlyLoading[context] = nil
+	end
+
+	return data
+end
+
+function TS.instanceof(obj, class)
+	-- custom Class.instanceof() check
+	if type(class) == "table" and type(class.instanceof) == "function" then
+		return class.instanceof(obj)
+	end
+
+	-- metatable check
+	if type(obj) == "table" then
+		obj = getmetatable(obj)
+		while obj ~= nil do
+			if obj == class then
+				return true
+			end
+			local mt = getmetatable(obj)
+			if mt then
+				obj = mt.__index
+			else
+				obj = nil
+			end
+		end
+	end
+
+	return false
+end
+
+function TS.async(callback)
+	return function(...)
+		local n = select("#", ...)
+		local args = { ... }
+		return Promise.new(function(resolve, reject)
+			coroutine.wrap(function()
+				local ok, result = pcall(callback, unpack(args, 1, n))
+				if ok then
+					resolve(result)
+				else
+					reject(result)
+				end
+			end)()
+		end)
+	end
+end
+
+function TS.await(promise)
+	if not Promise.is(promise) then
+		return promise
+	end
+
+	local status, value = promise:awaitStatus()
+	if status == Promise.Status.Resolved then
+		return value
+	elseif status == Promise.Status.Rejected then
+		error(value, 2)
+	else
+		error("The awaited Promise was cancelled", 2)
+	end
+end
+
+local SIGN = 2 ^ 31
+local COMPLEMENT = 2 ^ 32
+local function bit_sign(num)
+	-- Restores the sign after an unsigned conversion according to 2s complement.
+	if bit32.btest(num, SIGN) then
+		return num - COMPLEMENT
+	else
+		return num
+	end
+end
+
+function TS.bit_lrsh(a, b)
+	return bit_sign(bit32.arshift(a, b))
+end
+
+TS.TRY_RETURN = 1
+TS.TRY_BREAK = 2
+TS.TRY_CONTINUE = 3
+
+function TS.try(try, catch, finally)
+	-- execute try
+	local trySuccess, exitTypeOrTryError, returns = pcall(try)
+	local exitType, tryError
+	if trySuccess then
+		exitType = exitTypeOrTryError
+	else
+		tryError = exitTypeOrTryError
+	end
+
+	local catchSuccess = true
+	local catchError
+
+	-- if try block failed, and catch block exists, execute catch
+	if not trySuccess and catch then
+		local newExitTypeOrCatchError, newReturns
+		catchSuccess, newExitTypeOrCatchError, newReturns = pcall(catch, tryError)
+		local newExitType
+		if catchSuccess then
+			newExitType = newExitTypeOrCatchError
+		else
+			catchError = newExitTypeOrCatchError
+		end
+
+		if newExitType then
+			exitType, returns = newExitType, newReturns
+		end
+	end
+
+	-- execute finally
+	if finally then
+		local newExitType, newReturns = finally()
+		if newExitType then
+			exitType, returns = newExitType, newReturns
+		end
+	end
+
+	-- if exit type is a control flow, do not rethrow errors
+	if exitType ~= TS.TRY_RETURN and exitType ~= TS.TRY_BREAK and exitType ~= TS.TRY_CONTINUE then
+		-- if catch block threw an error, rethrow it
+		if not catchSuccess then
+			error(catchError, 2)
+		end
+
+		-- if try block threw an error and there was no catch block, rethrow it
+		if not trySuccess and not catch then
+			error(tryError, 2)
+		end
+	end
+
+	return exitType, returns
+end
+
+function TS.generator(callback)
+	local co = coroutine.create(callback)
+	return {
+		next = function(...)
+			if coroutine.status(co) == "dead" then
+				return { done = true }
+			else
+				local success, value = coroutine.resume(co, ...)
+				if success == false then
+					error(value, 2)
+				end
+				return {
+					value = value,
+					done = coroutine.status(co) == "dead",
+				}
+			end
+		end,
+	}
+end
+
+return TS
+</ProtectedString></Properties></Item>
+</Item>
+</Item>
+</roblox>

@@ -106,7 +106,7 @@ When writing, a plain string is accepted for an enum property (`"Wood"`).
 |---|---|---|
 | `ping` | - | `{context, place_name, place_id, game_id, plugin_version}` |
 | `tree` | `path`=[], `depth`=2 (max 10), `class_name`?, `name_contains`?, `limit`=200 (max 1000) | `{items:[{path,name,class,children}], truncated}`; `children` is the child count |
-| `inspect` | `path`, `properties`? (names) | `{path,name,class,properties,attributes,tags,children}` |
+| `inspect` | `path`, `properties`? (names) | `{path,name,class,properties,attributes,tags,children}`; `children` is the child count |
 | `selection` | `paths`? (sets it when present) | `{items:[{path,name,class}]}` |
 | `script_read` | `path` | `{path,class,source,lines}` |
 | `script_write` | `path`, `source`, `expected_source`? | `{path,lines}`; refuses when `expected_source` differs from the live source |
@@ -124,7 +124,9 @@ When writing, a plain string is accepted for an enum property (`"Wood"`).
 
 In the edit context one `edit` is one undo step (ChangeHistoryService recording). If any operation
 fails the recording is cancelled, so nothing is changed, and the error names the operation's index.
-`script_write` is also one undo step and goes through ScriptEditorService. `edit` and
+Studio never records a script's `Source` (checked 2026-12-10, every way of writing it), so Ctrl+Z
+cannot undo `script_write`, and `edit` refuses `Source` on an existing script. Ducky keeps the last 50
+versions of each script it changes, in AppData, and can restore them. `edit` and
 `script_write` refuse services and the DataModel as targets for delete, move and clone.
 
 ## Next steps

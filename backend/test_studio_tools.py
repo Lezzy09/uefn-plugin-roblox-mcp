@@ -28,6 +28,8 @@ class FakeHub:
             raise HubError(self.error)
         params = params or {}
         self.calls.append((method, params, kw))
+        if method == "ping":
+            return {"place_id": 0, "place_name": "Place1"}
         if method == "script_read":
             return {"path": params["path"], "class": "Script", "source": self.source, "lines": 2}
         if method == "script_write":
@@ -40,7 +42,8 @@ class FakeHub:
 
 
 @pytest.fixture
-def kit(monkeypatch):  # type: ignore[no-untyped-def]
+def kit(monkeypatch, tmp_path):  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(st.studio_history, "_root", lambda: tmp_path / "history")
     hub, api = FakeHub(), FakeApi()
     monkeypatch.setattr(st, "hub", lambda: hub)
     st.register_tools(api)
@@ -114,6 +117,28 @@ def test_script_edit_replaces_one_exact_match_and_guards_against_changes(kit) ->
     assert none["ok"] is False and "not found" in none["error"]
     assert run("script_edit", "ServerScriptService.Main")["ok"] is False
     assert run("script_edit", "ServerScriptService.Main", source="")["ok"] and hub.source == ""
+
+
+def test_script_restore_goes_back_and_can_be_undone(kit) -> None:
+    hub, run = kit
+    first, where = hub.source, "ServerScriptService.Main"
+    assert "0 older" in run("script_edit", where, restore=1)["error"]
+    run("script_edit", where, source="two\r\né")
+    run("script_edit", where, source="three")
+    assert run("script_edit", where, restore=2)["ok"] and hub.source == first
+    assert run("script_edit", where, restore=1)["ok"] and hub.source == "three"
+    assert run("script_edit", where, restore=3)["ok"] and hub.source == "two\r\né"
+    assert run("script_edit", where, source=hub.source)["changed"] is False
+    assert run("script_edit", where, source="x", restore=1)["ok"] is False
+    assert "0 older" in run("script_edit", "ServerScriptService.Other", restore=1)["error"]
+
+
+def test_script_history_keeps_the_last_versions(kit) -> None:
+    place, path = {"place_id": 7}, ["A"]
+    for n in range(st.studio_history.KEEP + 5):
+        st.studio_history.save(place, path, str(n))
+    assert st.studio_history.count(place, path) == st.studio_history.KEEP
+    assert st.studio_history.load(place, path, 1) == str(st.studio_history.KEEP + 4)
 
 
 def test_script_read_returns_the_asked_lines(kit) -> None:

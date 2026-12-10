@@ -42,7 +42,8 @@ def test_install_fills_in_this_pc_and_uninstall_removes_only_our_file(pc) -> Non
     done = si.install()
     assert done["changed"] is True and "restart" in done["next"].lower()
     text = si.plugin_path().read_text(encoding="utf-8")
-    assert si.link_token() in text and str(si.PORT) in text and "__DUCKY_" not in text
+    assert si.link_token() in text and str(si.PORT) in text
+    assert "__DUCKY_PORT__" not in text and "__DUCKY_TOKEN__" not in text
     assert si.link_token() not in str(done) and si.link_token() not in str(si.state())
     assert si.state()["state"] == "installed"
     assert si.install()["changed"] is False

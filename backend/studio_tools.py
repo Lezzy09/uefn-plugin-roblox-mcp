@@ -7,7 +7,7 @@ import re
 import threading
 from typing import Any, Callable
 
-from . import studio_install
+from . import studio_history, studio_install
 from .constants import INTENT
 from .studio_hub import HubError, StudioHub
 
@@ -270,22 +270,31 @@ def register_tools(api: Any) -> None:
     @tool("roblox_studio_script_edit")
     def roblox_studio_script_edit(
         path: str | list[Any], edits: list[dict[str, str]] | None = None, source: str | None = None,
-        session: str = "",
+        restore: int = 0, session: str = "",
     ) -> str:
-        """Change an existing script: edits [{old, new}] where old appears exactly once, or source for the whole text. One undo step. Create a script with roblox_studio_edit."""
+        """Change an existing script: edits [{old, new}] where old appears exactly once, or source for the whole text. Studio's Ctrl+Z does not cover script code: restore=1 puts back the text before the last change made here, 2 the one before. Create a script with roblox_studio_edit."""
 
         def go() -> Any:
             where = parse_path(path)
-            if (edits is None) == (source is None):
-                raise HubError("Give edits or source, one of the two.")
-            params: dict[str, Any] = {"path": where}
-            if source is not None:
-                params["source"] = source
+            if (edits is not None) + (source is not None) + (restore > 0) != 1:
+                raise HubError("Give one of edits, source or restore.")
+            live = ask("script_read", {"path": where}, "edit", session)["source"]
+            place = ask("ping", {}, "edit", session)
+            if edits is not None:
+                wanted = apply_edits(live, _as_list(edits, "edits"))
+            elif source is not None:
+                wanted = source
             else:
-                live = ask("script_read", {"path": where}, "edit", session)["source"]
-                params["source"] = apply_edits(live, _as_list(edits, "edits"))
-                params["expected_source"] = live
-            return ask("script_write", params, "edit", session)
+                old = studio_history.load(place, where, restore)
+                if old is None:
+                    raise HubError(f"Only {studio_history.count(place, where)} older versions of this script are kept.")
+                wanted = old
+            if wanted == live:
+                return {"path": where, "changed": False}
+            # Saved first: if the disk refuses, the script is left alone.
+            studio_history.save(place, where, live)
+            out = ask("script_write", {"path": where, "source": wanted, "expected_source": live}, "edit", session)
+            return {**out, "changed": True, "undo": "restore=1"}
 
         return _answer(go)
 

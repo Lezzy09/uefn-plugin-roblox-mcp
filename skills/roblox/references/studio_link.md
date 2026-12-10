@@ -46,6 +46,9 @@ Anchor static parts. Put `Source` in `properties` to create a script with its co
 `roblox_studio_script_read`, then `roblox_studio_script_edit` with `edits: [{old, new}]`; each `old`
 must appear exactly once. If the person typed in between, the edit is refused: read again.
 
+Studio's Ctrl+Z does **not** undo script code, and pressing it undoes the change before. To go back:
+`roblox_studio_script_edit` with `restore=1` (the last 50 versions made here are kept). Tell the person.
+
 ## Running code
 
 `roblox_studio_run` takes Luau. Prefer the other tools; use it for loops, terrain, raycasts and
