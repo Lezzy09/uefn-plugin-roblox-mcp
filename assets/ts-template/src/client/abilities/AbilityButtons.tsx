@@ -46,6 +46,65 @@ const ABILITY_STYLES: Record<SpecialId, AbilityStyle> = {
 	},
 };
 
+/** A front-facing fist: four knuckles over the palm, the thumb folded across. */
+function FistIcon() {
+	const knuckles = [0, 1, 2, 3];
+	return (
+		<frame
+			AnchorPoint={new Vector2(0.5, 0.5)}
+			Position={UDim2.fromScale(0.5, 0.52)}
+			Size={UDim2.fromOffset(56, 52)}
+			BackgroundTransparency={1}
+		>
+			{/* Palm */}
+			<frame
+				Position={UDim2.fromScale(0.08, 0.3)}
+				Size={UDim2.fromScale(0.84, 0.66)}
+				BackgroundColor3={THEME.colors.ink}
+				BorderSizePixel={0}
+			>
+				<uicorner CornerRadius={new UDim(0.28, 0)} />
+			</frame>
+			{/* Knuckles, each with a light top so they read as separate fingers */}
+			{knuckles.map((i) => (
+				<frame
+					key={`knuckle${i}`}
+					Position={UDim2.fromScale(0.08 + i * 0.21, 0.04 + (i === 0 || i === 3 ? 0.06 : 0))}
+					Size={UDim2.fromScale(0.21, 0.44)}
+					BackgroundColor3={THEME.colors.ink}
+					BorderSizePixel={0}
+					ZIndex={2}
+				>
+					<uicorner CornerRadius={new UDim(0.5, 0)} />
+					<frame
+						AnchorPoint={new Vector2(0.5, 0)}
+						Position={UDim2.fromScale(0.5, 0.16)}
+						Size={UDim2.fromScale(0.42, 0.16)}
+						BackgroundColor3={THEME.colors.panel}
+						BackgroundTransparency={0.25}
+						BorderSizePixel={0}
+						ZIndex={3}
+					>
+						<uicorner CornerRadius={new UDim(0.5, 0)} />
+					</frame>
+				</frame>
+			))}
+			{/* Thumb across the fingers */}
+			<frame
+				Position={UDim2.fromScale(0.12, 0.5)}
+				Size={UDim2.fromScale(0.58, 0.2)}
+				Rotation={-6}
+				BackgroundColor3={THEME.colors.sun}
+				BorderSizePixel={0}
+				ZIndex={4}
+			>
+				<uicorner CornerRadius={new UDim(0.5, 0)} />
+				<uistroke Color={THEME.colors.ink} Thickness={2.5} />
+			</frame>
+		</frame>
+	);
+}
+
 function ThunderIcon() {
 	return (
 		<frame
@@ -465,10 +524,11 @@ function PunchButton() {
 			<frame
 				Position={UDim2.fromOffset(0, lipHeight)}
 				Size={UDim2.fromOffset(PUNCH_SIZE, PUNCH_SIZE)}
-				BackgroundColor3={THEME.colors.ink}
+				BackgroundColor3={THEME.colors.tealLip}
 				BorderSizePixel={0}
 			>
 				<uicorner CornerRadius={new UDim(1, 0)} />
+				<uistroke Color={THEME.colors.ink} Thickness={THEME.stroke.thick} ApplyStrokeMode={Enum.ApplyStrokeMode.Border} />
 			</frame>
 			<textbutton
 				Text=""
@@ -476,7 +536,7 @@ function PunchButton() {
 				Selectable={false}
 				Position={pressSpring.binding.map((p) => UDim2.fromOffset(0, math.round(p * lipHeight)))}
 				Size={UDim2.fromOffset(PUNCH_SIZE, PUNCH_SIZE)}
-				BackgroundColor3={THEME.colors.white}
+				BackgroundColor3={THEME.colors.teal}
 				BorderSizePixel={0}
 				ZIndex={2}
 				Event={{
@@ -495,15 +555,7 @@ function PunchButton() {
 			>
 				<uicorner CornerRadius={new UDim(1, 0)} />
 				<uistroke Color={THEME.colors.ink} Thickness={THEME.stroke.thick} ApplyStrokeMode={Enum.ApplyStrokeMode.Border} />
-				<Text
-					text="👊"
-					variant="number"
-					size={44}
-					color={THEME.colors.ink}
-					alignX={Enum.TextXAlignment.Center}
-					frameSize={UDim2.fromScale(1, 1)}
-					zIndex={3}
-				/>
+				<FistIcon />
 			</textbutton>
 		</frame>
 	);
