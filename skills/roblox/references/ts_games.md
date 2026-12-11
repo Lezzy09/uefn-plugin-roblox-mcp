@@ -90,6 +90,8 @@ server sends `abilityUsed`.
 - Colours: a palette from light to dark, `["#FFF6D0", "#FF9A1F", "#D63A12"]`. The hit point is white-hot,
   the rim is the darkest colour.
 - Budget: `BUDGET` caps parts, emitters and beams. Over it, the oldest effect that frees the missing kind stops.
+- Detail: counts go through `motionCount(count, at)`: fewer pieces far from the camera, on phones and on low
+  graphics, none past 650 studs. A new effect passes its position too.
 - Check in Studio on a dark scene, frame by frame. A look you have not seen is not done.
 
 ## Rules

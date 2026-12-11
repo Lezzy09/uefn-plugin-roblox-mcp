@@ -14,6 +14,7 @@ import {
 	releasePart,
 	SMOKE_PALETTE,
 	TEXTURES,
+	detailAt,
 } from "./pool";
 import { lightPulse } from "./screen";
 import { groundSprite, sprite, SpriteHandle } from "./sprites";
@@ -162,7 +163,7 @@ export function fireRing(at: Vector3, radius: number, options?: ShapeOptions & {
 	const sample = sampleGround(at);
 	const groundPos = sample !== undefined ? sample.position : at;
 
-	const flameCount = motionCount(math.clamp(math.floor(safeRadius * 0.78), 14, 24));
+	const flameCount = motionCount(math.clamp(math.floor(safeRadius * 0.78), 14, 24), at);
 	const emitterHost = acquirePart(Enum.PartType.Block);
 	const flameEmitter = acquireEmitter();
 	const rimEmitter = acquireEmitter();
@@ -288,8 +289,8 @@ export function fireRing(at: Vector3, radius: number, options?: ShapeOptions & {
 		});
 	}
 
-	const peakFlameRate = motionCount(math.clamp(math.floor(safeRadius * 2.1), 18, 46));
-	const peakRimRate = motionCount(math.clamp(math.floor(safeRadius * 1.1), 10, 26));
+	const peakFlameRate = motionCount(math.clamp(math.floor(safeRadius * 2.1), 18, 46), at);
+	const peakRimRate = motionCount(math.clamp(math.floor(safeRadius * 1.1), 10, 26), at);
 	const riseSec = 0.24;
 	const dieSec = math.min(0.48, total * 0.35);
 	const holdEnd = math.max(riseSec, total - dieSec);
@@ -355,7 +356,10 @@ interface SpikeItem {
 
 /** Tall narrow cel-shaded flame variants popping out of the ground with overshoot. */
 export function groundSpikes(at: Vector3, radius: number, count: number, options?: ShapeOptions): void {
-	const safeCount = motionCount(math.clamp(math.floor(count), 1, 14));
+	if (detailAt(at) <= 0) {
+		return;
+	}
+	const safeCount = motionCount(math.clamp(math.floor(count), 1, 14), at);
 	const safeRadius = math.max(radius, 2);
 	const totalLife = math.max(motionDuration(options?.duration !== undefined ? options.duration : 0.75), 0.24);
 	const sample = sampleGround(at);

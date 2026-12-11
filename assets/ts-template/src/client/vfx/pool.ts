@@ -1,4 +1,4 @@
-import { RunService, Workspace } from "@rbxts/services";
+import { RunService, UserInputService, Workspace } from "@rbxts/services";
 import { isReducedMotion } from "../fx/motion";
 import { Budget, Palette } from "./types";
 
@@ -116,8 +116,57 @@ export function motionDuration(seconds: number): number {
 	return isReducedMotion() ? seconds * 0.55 : seconds;
 }
 
-export function motionCount(count: number): number {
-	return isReducedMotion() ? math.max(1, math.floor(count * 0.5)) : count;
+// ── Level of detail ──────────────────────────────────────────────────────────
+
+/** Full detail up to NEAR studs from the camera, falling to MIN_DETAIL at FAR, nothing past CULL. */
+const LOD_NEAR = 70;
+const LOD_FAR = 280;
+const LOD_CULL = 650;
+const MIN_DETAIL = 0.3;
+
+let deviceDetail: number | undefined;
+let deviceCheckedAt = -math.huge;
+
+/** 1 on a good PC, less on phones and low graphics settings. Rechecked every few seconds (the player can change it). */
+function getDeviceDetail(): number {
+	const now = os.clock();
+	if (deviceDetail !== undefined && now - deviceCheckedAt < 5) {
+		return deviceDetail;
+	}
+	deviceCheckedAt = now;
+	let detail = 1;
+	const [ok, level] = pcall(() => UserSettings().GetService("UserGameSettings").SavedQualityLevel.Value);
+	if (ok && level > 0) {
+		detail = 0.4 + level * 0.06; // quality 1..10 -> 0.46..1
+	}
+	if (UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled) {
+		detail *= 0.7;
+	}
+	deviceDetail = math.clamp(detail, MIN_DETAIL, 1);
+	return deviceDetail;
+}
+
+/** How much of an effect at `at` is worth drawing: 0 (too far to see) to 1. */
+export function detailAt(at?: Vector3): number {
+	let detail = getDeviceDetail();
+	const camera = Workspace.CurrentCamera;
+	if (at !== undefined && camera !== undefined) {
+		const dist = camera.CFrame.Position.sub(at).Magnitude;
+		if (dist > LOD_CULL) {
+			return 0;
+		}
+		detail *= math.clamp(1 - ((dist - LOD_NEAR) / (LOD_FAR - LOD_NEAR)) * (1 - MIN_DETAIL), MIN_DETAIL, 1);
+	}
+	return detail;
+}
+
+/** Scales a count by reduced motion and, with `at`, by distance and device. Never below 1 unless it was 0. */
+export function motionCount(count: number, at?: Vector3): number {
+	if (count <= 0) {
+		return 0;
+	}
+	const scaled = (isReducedMotion() ? count * 0.5 : count) * detailAt(at);
+	return math.max(1, math.floor(scaled + 0.5));
 }
 
 export function safeLookAt(origin: Vector3, target: Vector3): CFrame {

@@ -15,6 +15,7 @@ import {
 	safeLookAt,
 	SMOKE_PALETTE,
 	TEXTURES,
+	detailAt,
 } from "./pool";
 import { sprite, SpriteHandle } from "./sprites";
 import { Aura, BurstKind, BurstOptions, Palette } from "./types";
@@ -275,7 +276,7 @@ function spawnBurstSprites(
 	const spread = options?.spread;
 
 	if (kind === "fire") {
-		const n = motionCount(math.clamp(math.floor(rawCount * 0.28), 3, 7));
+		const n = motionCount(math.clamp(math.floor(rawCount * 0.28), 3, 7), at);
 		const fireDir = dir !== undefined ? dir : new Vector3(0, 1, 0);
 		const fireSpread = spread !== undefined ? spread : 55;
 		for (let i = 0; i < n; i += 1) {
@@ -333,7 +334,7 @@ function spawnBurstSprites(
 	}
 
 	if (kind === "smoke") {
-		const n = motionCount(math.clamp(math.floor(rawCount * 0.45), 3, 6));
+		const n = motionCount(math.clamp(math.floor(rawCount * 0.45), 3, 6), at);
 		const smokeDir = dir !== undefined ? dir : new Vector3(0, 1, 0);
 		const smokeSpread = spread !== undefined ? spread : 95;
 		for (let i = 0; i < n; i += 1) {
@@ -361,7 +362,7 @@ function spawnBurstSprites(
 	}
 
 	if (kind === "dust") {
-		const n = motionCount(math.clamp(math.floor(rawCount * 0.35), 2, 5));
+		const n = motionCount(math.clamp(math.floor(rawCount * 0.35), 2, 5), at);
 		for (let i = 0; i < n; i += 1) {
 			let vDir: Vector3;
 			if (dir !== undefined) {
@@ -392,7 +393,7 @@ function spawnBurstSprites(
 	}
 
 	if (kind === "sparks") {
-		const n = motionCount(math.clamp(math.floor(rawCount * 0.38), 4, 8));
+		const n = motionCount(math.clamp(math.floor(rawCount * 0.38), 4, 8), at);
 		for (let i = 0; i < n; i += 1) {
 			const vDir = randomUnitInCone(dir, spread !== undefined ? spread : 180);
 			sprite("spark", at, {
@@ -413,7 +414,7 @@ function spawnBurstSprites(
 	}
 
 	if (kind === "embers") {
-		const n = motionCount(math.clamp(math.floor(rawCount * 0.32), 3, 7));
+		const n = motionCount(math.clamp(math.floor(rawCount * 0.32), 3, 7), at);
 		const emberDir = dir !== undefined ? dir : new Vector3(0, 1, 0);
 		const emberSpread = spread !== undefined ? spread : 80;
 		for (let i = 0; i < n; i += 1) {
@@ -437,7 +438,7 @@ function spawnBurstSprites(
 	}
 
 	// electric: flickering cel-shaded lightning variants (new variant every 0.05s)
-	const n = motionCount(math.clamp(math.floor(rawCount * 0.4), 3, 6));
+	const n = motionCount(math.clamp(math.floor(rawCount * 0.4), 3, 6), at);
 	for (let i = 0; i < n; i += 1) {
 		const offset = randomUnitInCone(undefined, 180).mul((0.5 + math.random() * 1.2) * s);
 		const vDir = randomUnitInCone(dir, spread !== undefined ? spread : 180);
@@ -458,6 +459,9 @@ function spawnBurstSprites(
 
 /** One-shot burst at a point. */
 export function burst(kind: BurstKind, at: Vector3, options?: BurstOptions): void {
+	if (detailAt(at) <= 0) {
+		return;
+	}
 	const scale = options?.scale !== undefined ? options.scale : 1;
 	const att = acquireAttachment();
 	const emitter = acquireEmitter();
@@ -498,7 +502,7 @@ export function burst(kind: BurstKind, at: Vector3, options?: BurstOptions): voi
 	// Secondary soft emitter layer for glow/volume behind the cel-shaded sprites.
 	emitter.Parent = att;
 	const secondaryRatio = kind === "flash" ? 1 : 0.35;
-	const emitCount = motionCount(math.max(1, math.floor(requestedCount * secondaryRatio)));
+	const emitCount = motionCount(math.max(1, math.floor(requestedCount * secondaryRatio)), at);
 	emitter.Emit(emitCount);
 
 	cleanupThread = task.delay(preset.maxLifetime + 0.08, () => {
@@ -577,13 +581,13 @@ export function aura(
 		emitter.Speed = new NumberRange(2 * scale, 5.5 * scale);
 	}
 
-	const baseRate = motionCount(kind === "fire" ? 14 : kind === "electric" ? 12 : 12);
+	const baseRate = motionCount(kind === "fire" ? 14 : kind === "electric" ? 12 : 12, part.Position);
 	emitter.Rate = baseRate;
 	emitter.Enabled = true;
 	emitter.Parent = part;
 
 	const half = part.Size.mul(0.5);
-	const slotCount = motionCount(kind === "embers" ? 2 : 3);
+	const slotCount = motionCount(kind === "embers" ? 2 : 3, part.Position);
 	for (let i = 0; i < slotCount; i += 1) {
 		const localOffset =
 			kind === "fire"

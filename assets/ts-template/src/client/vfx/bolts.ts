@@ -9,6 +9,7 @@ import {
 	registerEffect,
 	releaseAttachment,
 	releaseBeam,
+	detailAt,
 } from "./pool";
 import { lightPulse } from "./screen";
 import { sprite, strip, StripHandle } from "./sprites";
@@ -71,6 +72,9 @@ function configureCoreBeam(
 
 /** A jagged cel-shaded lightning bolt between two points (drawn bolt strips + thin hot core). */
 export function bolt(from: Vector3, to: Vector3, options?: BoltOptions): void {
+	if (detailAt(from) <= 0) {
+		return;
+	}
 	const delta = to.sub(from);
 	const dist = delta.Magnitude;
 	if (dist < 0.05) {
@@ -80,7 +84,7 @@ export function bolt(from: Vector3, to: Vector3, options?: BoltOptions): void {
 	const duration = math.max(motionDuration(options?.duration !== undefined ? options.duration : 0.24), 0.08);
 	const width = math.max(options?.width !== undefined ? options.width : 0.55, 0.08);
 	const jitter = options?.jitter !== undefined ? math.max(options.jitter, 0) : math.clamp(dist * 0.11, 0.8, 4.5);
-	const branchCount = motionCount(math.clamp(math.floor(options?.branches !== undefined ? options.branches : 0), 0, 3));
+	const branchCount = motionCount(math.clamp(math.floor(options?.branches !== undefined ? options.branches : 0), 0, 3), from);
 	const segments = dist >= 28 ? 4 : dist >= 12 ? 3 : 2;
 	const branchSegments = 1;
 

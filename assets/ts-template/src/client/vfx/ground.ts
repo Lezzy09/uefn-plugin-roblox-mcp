@@ -8,6 +8,7 @@ import {
 	registerEffect,
 	releasePart,
 	safeLookAt,
+	detailAt,
 } from "./pool";
 
 const RAY_DEPTH = 200;
@@ -109,7 +110,7 @@ export function crater(at: Vector3, radius: number, options?: { stay?: number })
 	const rockColor = (sample !== undefined ? sample.color : FALLBACK_COLOR).Lerp(CHARRED_TINT, 0.28);
 	const rockMaterial = sample !== undefined ? sample.material : Enum.Material.Slate;
 
-	const rockCount = motionCount(math.clamp(math.floor(safeRadius * 0.95), 8, 16));
+	const rockCount = motionCount(math.clamp(math.floor(safeRadius * 0.95), 8, 16), at);
 	const staySec = motionDuration(options?.stay !== undefined ? math.max(options.stay, 0.3) : 3.5);
 	const riseSec = 0.14;
 	const sinkSec = 0.75;
@@ -210,7 +211,10 @@ const DEBRIS_PHYS = new PhysicalProperties(0.05, 0.72, 0.34, 1, 1);
 
 /** Rocks thrown up and out, falling with physics, then fading. */
 export function debris(at: Vector3, count: number, options?: { force?: number }): void {
-	const safeCount = motionCount(math.clamp(math.floor(count), 1, 14));
+	if (detailAt(at) <= 0) {
+		return;
+	}
+	const safeCount = motionCount(math.clamp(math.floor(count), 1, 14), at);
 	const launchForce = options?.force !== undefined ? math.max(options.force, 8) : 44;
 
 	const sample = sampleGround(at);
