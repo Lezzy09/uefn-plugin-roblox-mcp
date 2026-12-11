@@ -43,6 +43,9 @@ class Studio:
     def __init__(self) -> None:
         self.codes: list[tuple[str, str]] = []
 
+    def sessions(self):  # type: ignore[no-untyped-def]
+        return []
+
     def call(self, method, params, **kw):  # type: ignore[no-untyped-def]
         self.codes.append((kw.get("context"), params["code"]))
         if "ViewportSize" in params["code"]:
@@ -93,3 +96,19 @@ def test_marker_picks_the_window_painted_by_the_session(monkeypatch) -> None:
     monkeypatch.setattr(sc.time, "sleep", lambda s: None)
     with pytest.raises(sc.CaptureError):
         sc.marked_window(windows, None)
+
+
+def test_a_player_whose_window_is_hidden_is_not_swapped_for_another(monkeypatch) -> None:
+    """Two players, one window minimised: the only window left is the other player's, never return it."""
+    studio = Studio()
+    studio.sessions = lambda: [{"session": f"c{n}", "context": "client"} for n in (1, 2)]  # type: ignore[attr-defined]
+    monkeypatch.setattr(st, "hub", lambda: studio)
+    monkeypatch.setattr(sc, "candidate_windows", lambda place, viewport: [{"hwnd": 5, "title": "Arena"}])
+    monkeypatch.setattr(sc, "grab", lambda hwnd, viewport: Image.new("RGB", (800, 450), (20, 20, 20)))
+    monkeypatch.setattr(sc, "MARK_WAIT_S", 0.0)
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(st, "_capture_windows", {})
+    api = FakeApi()
+    st.register_tools(api)
+    out = json.loads(api.tools["roblox_studio_capture"](context="client", session="c2"))
+    assert out["ok"] is False and "minimi" in out["error"]

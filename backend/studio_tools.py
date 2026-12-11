@@ -8,6 +8,7 @@ import re
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
@@ -179,11 +180,9 @@ PLAY_WAIT_S = 60.0
 
 
 MAX_PLAYERS = 8
-# The player's name once its window is ready (a new client window starts with a 1x1 view).
-_PLAYER_NAME = (
-    "local p = game:GetService('Players').LocalPlayer local c = workspace.CurrentCamera "
-    "if p and game:IsLoaded() and c and c.ViewportSize.X > 2 then return p.Name end return ''"
-)
+PLAYER_NAME_WAIT_S = 20.0
+# Only the name: waiting for the place to load or the window to draw (capture does that) left players unnamed.
+_PLAYER_NAME = "local p = game:GetService('Players').LocalPlayer return p and p.Name or ''"
 
 
 def _wait_for_play(running: bool, players: int = 1) -> dict[str, Any]:
@@ -203,23 +202,43 @@ def _wait_for_play(running: bool, players: int = 1) -> dict[str, Any]:
         time.sleep(0.1)
 
 
+# session that started a playtest -> its server session, so "stop" takes the same session as "start".
+_play_servers: dict[str, str] = {}
+
+
+def _server_of(session: str) -> str:
+    """The server session to stop: the one given, the one this session started, or the only one."""
+    servers = [r["session"] for r in hub().sessions() if r["context"] == "server"]
+    if session in servers:
+        return session
+    if _play_servers.get(session) in servers:
+        return _play_servers[session]
+    if len(servers) == 1:
+        return servers[0]
+    return session
+
+
 def _player_sessions(clients: list[dict[str, Any]]) -> list[dict[str, str]]:
     """Which player each client session is: pass that session to the other tools to act as this player."""
-    out = []
-    for row in clients:
-        name = ""
-        deadline = time.monotonic() + 30
-        while not name and time.monotonic() < deadline:
+    deadline = time.monotonic() + PLAYER_NAME_WAIT_S
+
+    def name_of(session: str) -> dict[str, str]:
+        problem = "the client has no player yet"
+        while True:
             try:
-                answer = hub().call("run", {"code": _PLAYER_NAME}, context="client", session=row["session"], timeout=10)
+                answer = hub().call("run", {"code": _PLAYER_NAME}, context="client", session=session, timeout=10)
                 returned = answer.get("returned") if isinstance(answer, dict) else None
-                name = str(returned[0]) if returned else ""
-            except HubError:
-                pass
-            if not name:
-                time.sleep(0.25)
-        out.append({"player": name, "session": row["session"]})
-    return sorted(out, key=lambda r: r["player"])
+                if returned and returned[0]:
+                    return {"player": str(returned[0]), "session": session}
+            except HubError as exc:
+                problem = str(exc)
+            if time.monotonic() > deadline:
+                return {"player": "", "session": session, "error": f"Could not name this player: {problem}"}
+            time.sleep(0.25)
+
+    with ThreadPoolExecutor(max_workers=MAX_PLAYERS) as pool:
+        out = list(pool.map(name_of, [row["session"] for row in clients]))
+    return sorted(out, key=lambda r: (not r["player"], r["player"]))
 
 
 # -- tools ----------------------------------------------------------------------------------
@@ -323,9 +342,16 @@ return true
 # session -> the Studio window found for it, so the marker shows once per session.
 _capture_windows: dict[str, int] = {}
 
+# A client window that just opened has a 1x1 view for a moment: wait until it draws.
 _VIEW_CODE = """
-local camera = workspace.CurrentCamera
-local size = camera and camera.ViewportSize or Vector2.zero
+local started = os.clock()
+local size = Vector2.zero
+repeat
+    local camera = workspace.CurrentCamera
+    size = camera and camera.ViewportSize or Vector2.zero
+    if size.X > 2 then break end
+    task.wait(0.1)
+until os.clock() - started > 8
 return size.X, size.Y, game.Name
 """
 
@@ -494,9 +520,13 @@ def register_tools(api: Any) -> None:
             if action == "start":
                 count = max(1, min(MAX_PLAYERS, int(players)))
                 ask("play_start", {"players": count}, "edit", session)
-                return _wait_for_play(True, count)
+                started = _wait_for_play(True, count)
+                for row in started["sessions"]:
+                    if row["context"] == "server":
+                        _play_servers[session] = row["session"]
+                return started
             if action == "stop":
-                ask("play_stop", {}, "server", session)
+                ask("play_stop", {}, "server", _server_of(session))
                 return _wait_for_play(False)
             raise HubError('action is "start" or "stop"')
 
@@ -544,9 +574,14 @@ def register_tools(api: Any) -> None:
                 ran = ask("run", params, context, session, 15.0)
                 if isinstance(ran, dict) and ran.get("ok") is False:
                     raise HubError(f"code failed: {ran.get('error')}")
-            view = ask("run", {"code": _VIEW_CODE, "timeout": 5}, context, session, 10.0)
+            view = ask("run", {"code": _VIEW_CODE, "timeout": 12}, context, session, 17.0)
             returned = view.get("returned") if isinstance(view, dict) else None
             viewport = (float(returned[0]), float(returned[1])) if isinstance(returned, list) and len(returned) >= 3 else None
+            if viewport and viewport[0] <= 2:
+                raise studio_capture.CaptureError(
+                    "This Studio window has not drawn its 3D view yet (minimized, or still opening). "
+                    "Restore the window, then capture again."
+                )
             place = str(returned[2]) if viewport else ""
             hwnd = _capture_window(place, viewport, context, session)
             count = max(1, min(int(frames), 24))
@@ -571,7 +606,9 @@ def register_tools(api: Any) -> None:
 
     def _capture_window(place: str, viewport: tuple[float, float] | None, context: str, session: str) -> int:
         windows = studio_capture.candidate_windows(place, viewport)
-        if len(windows) == 1:
+        players = sum(1 for row in hub().sessions() if row["context"] == "client") if context == "client" else 0
+        # With several players, one look-alike window left may be another player's (theirs is minimised): check it.
+        if len(windows) == 1 and players <= 1:
             return int(windows[0]["hwnd"])
         if context != "client":
             return studio_capture.pick_window(place, viewport)

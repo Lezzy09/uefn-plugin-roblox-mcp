@@ -92,4 +92,7 @@ Studio window per player, each its own client. The answer lists `players: [{play
 `context="client"` is refused: there are several). Use it for everything two players must see the same way:
 one attacks (`run` with `in_game=true` and its session), the other logs what it receives and its health, both
 capture.
-`roblox_studio_playtest("stop")` closes every window of the test.
+A player with `error` instead of a name could not be reached: its session is still listed, check
+`roblox_studio_status`. `capture` needs that player's window open (not minimised); it never returns another
+player's view instead.
+`roblox_studio_playtest("stop")` closes every window of the test; it takes the session that started it.

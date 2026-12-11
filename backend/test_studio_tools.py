@@ -189,6 +189,37 @@ def test_playtest_with_several_players_names_each_client(kit) -> None:
     assert starts[-1] == {"players": 8}
 
 
+def test_player_names_do_not_wait_for_the_window_to_draw() -> None:
+    """A window behind others, or a heavy place still loading, must not leave a player unnamed."""
+    assert "ViewportSize" not in st._PLAYER_NAME and "IsLoaded" not in st._PLAYER_NAME
+
+
+def test_a_player_that_cannot_be_named_says_why(kit, monkeypatch) -> None:
+    hub, run = kit
+    monkeypatch.setattr(st, "PLAYER_NAME_WAIT_S", 0.3)
+    answer = hub.call
+
+    def call(method: str, params: dict | None = None, **kw: object) -> object:
+        if method == "run" and kw.get("session") == "client2":
+            raise HubError("Studio session client2 is gone.")
+        return answer(method, params, **kw)
+
+    monkeypatch.setattr(hub, "call", call)
+    out = run("playtest", "start", players=2)
+    assert out["players"][0] == {"player": "Player1", "session": "client1"}
+    assert out["players"][1]["player"] == "" and "gone" in out["players"][1]["error"]
+
+
+def test_stop_accepts_the_session_that_started_the_test(kit) -> None:
+    hub, run = kit
+    run("playtest", "start", players=2, session="s1")
+    assert run("playtest", "stop", session="s1")["playing"] is False
+    run("playtest", "start", session="s1")
+    assert run("playtest", "stop", session="client1")["playing"] is False
+    stops = [kw["session"] for method, _, kw in hub.calls if method == "play_stop"]
+    assert stops == ["server", "server"]
+
+
 def test_hub_errors_are_returned_as_text(kit) -> None:
     hub, run = kit
     hub.error = "No Studio window is connected."
