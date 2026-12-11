@@ -18,7 +18,9 @@ export type SfxName =
 	| "explosion"
 	| "swing"
 	| "punchHit"
-	| "heavyHit";
+	| "heavyHit"
+	| "block"
+	| "guardBreak";
 
 interface SoundDef {
 	readonly id: number;
@@ -48,6 +50,8 @@ const SOUNDS: Record<SfxName, SoundDef> = {
 	swing: { id: 9120742716, volume: 0.55, pitch: 1, pitchJitter: 0.06, maxVoices: 6, minGap: 0.04 },
 	punchHit: { id: 9113487543, volume: 0.8, pitch: 1, pitchJitter: 0.08, maxVoices: 6, minGap: 0.04 },
 	heavyHit: { id: 9113566123, volume: 0.95, pitch: 1, pitchJitter: 0.04, maxVoices: 4, minGap: 0.06 },
+	block: { id: 9119747138, volume: 0.5, pitch: 1.25, pitchJitter: 0.06, maxVoices: 4, minGap: 0.05 },
+	guardBreak: { id: 9114590297, volume: 0.7, pitch: 1.1, pitchJitter: 0.04, maxVoices: 2, minGap: 0.1 },
 	explosion: { id: 9117982781, volume: 1, pitch: 1, pitchJitter: 0.04, maxVoices: 4, minGap: 0.08 },
 };
 

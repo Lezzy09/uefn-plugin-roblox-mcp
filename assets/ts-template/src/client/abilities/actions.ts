@@ -3,6 +3,7 @@ import { AbilityId, findAbility } from "shared/abilities";
 import { getStoreState } from "../store";
 import { castLocal } from "./casts";
 import { getInputType } from "../ui/hooks/useInputType";
+import { isGuarding } from "../combat/guard";
 
 const SEND_DEBOUNCE = 0.25;
 const AIM_RAY_DISTANCE = 260;
@@ -104,7 +105,7 @@ export function triggerAbility(id: AbilityId): boolean {
 	}
 
 	const ability = findAbility(id);
-	if (ability === undefined) {
+	if (ability === undefined || isGuarding()) {
 		return false;
 	}
 

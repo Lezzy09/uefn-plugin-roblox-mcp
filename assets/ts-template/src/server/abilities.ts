@@ -3,6 +3,7 @@ import { AbilityId, COMBO_WINDOW, findAbility, FRONT_REACH, MAX_CAST_REWIND } fr
 import { landingPoint } from "shared/aim";
 import { serverNet } from "shared/net";
 import { isStunned, onPlayerStunned, pushProps, resolveHit } from "./combat";
+import { setGuard } from "./guard";
 import * as limits from "./limits";
 
 /**
@@ -92,6 +93,21 @@ function reject(player: Player, castId: number): void {
 	serverNet.send(player, "abilityCancelled", player, castId, "refused");
 }
 
+/** Guard up only when free to act: alive, not stunned, not in the middle of an attack. */
+function handleSetGuard(player: Player, on: unknown): void {
+	if (!limits.allow(player, "setGuard") || !typeIs(on, "boolean")) {
+		return;
+	}
+	const character = player.Character;
+	if (character === undefined) {
+		return;
+	}
+	if (on && (livingRoot(player) === undefined || isStunned(character) || Workspace.GetServerTimeNow() < (lockedUntil.get(player) ?? 0) - 0.05)) {
+		return;
+	}
+	setGuard(character, on);
+}
+
 function handleUseAbility(player: Player, rawId: unknown, rawAim: unknown, rawCastId: unknown, rawStart: unknown): void {
 	if (!limits.allow(player, "useAbility")) {
 		return;
@@ -133,6 +149,8 @@ function handleUseAbility(player: Player, rawId: unknown, rawAim: unknown, rawCa
 	if (restUntil !== undefined && startedAt < restUntil - 0.05) {
 		return reject(player, castId);
 	}
+	// Attacking lowers the guard.
+	setGuard(character, false);
 	cooldowns.set(ability.id, startedAt);
 	lockedUntil.set(player, startedAt + ability.lock);
 	if (ability.rest !== undefined) {
@@ -197,6 +215,7 @@ export function start(): void {
 	started = true;
 
 	serverNet.on("useAbility", handleUseAbility);
+	serverNet.on("setGuard", handleSetGuard);
 	onPlayerStunned(interrupt);
 	Players.PlayerAdded.Connect(watchDeaths);
 	for (const player of Players.GetPlayers()) {

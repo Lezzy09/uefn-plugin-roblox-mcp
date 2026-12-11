@@ -1,5 +1,6 @@
 import { Players, Workspace } from "@rbxts/services";
 import { TRAINING } from "shared/config";
+import { setGuard } from "./guard";
 
 /** Training dummies: stand in front of the spawn, take hits, come back when they die or are pushed away. */
 
@@ -45,6 +46,15 @@ function place(index: number, home: CFrame): void {
 	const humanoid = dummy.FindFirstChildOfClass("Humanoid");
 	if (humanoid === undefined) {
 		return;
+	}
+	if (index >= TRAINING.dummies - TRAINING.guardingDummies) {
+		// Raise the guard again once a break wears off.
+		task.spawn(() => {
+			while (dummy.Parent !== undefined && humanoid.Health > 0) {
+				setGuard(dummy, true);
+				task.wait(0.5);
+			}
+		});
 	}
 	humanoid.Died.Connect(() => {
 		task.delay(TRAINING.respawnSeconds, () => {

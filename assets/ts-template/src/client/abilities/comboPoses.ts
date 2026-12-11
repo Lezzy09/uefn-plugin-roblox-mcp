@@ -168,3 +168,29 @@ export const JAB4_CLIP: Clip = {
 		{ at: 0.8, pose: guard, ease: "inOut" },
 	],
 };
+
+/** Guard: forearms up and crossed in front of the face, knees bent, chin tucked. */
+const guardUp: Pose = {
+	root: { pos: new Vector3(0, -0.38, 0.05), pitch: -12, yaw: 4 },
+	waist: { pitch: -4 },
+	neck: { pitch: 14 },
+	leftShoulder: { pitch: 84, yaw: -26, roll: 34 },
+	leftElbow: { pitch: 124 },
+	rightShoulder: { pitch: 92, yaw: 26, roll: -38 },
+	rightElbow: { pitch: 118 },
+	leftHip: { pitch: 22, roll: 8 },
+	rightHip: { pitch: -8, roll: -8 },
+	leftKnee: { pitch: -36 },
+	rightKnee: { pitch: -28 },
+	leftWrist: { pitch: -12 },
+	rightWrist: { pitch: -12 },
+};
+
+/** Held as long as the guard is up (stop the handle to drop it). */
+export const GUARD_CLIP: Clip = {
+	blendIn: 0.07,
+	blendOut: 0.14,
+	hold: 3600,
+	overlap: 0.4,
+	keys: [{ at: 0, pose: guardUp, ease: "out" }],
+};

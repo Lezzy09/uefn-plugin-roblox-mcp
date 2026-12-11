@@ -26,6 +26,8 @@ export interface AbilityHit {
 	readonly ragdoll: boolean;
 	/** Both fighters freeze this long on contact: the weight of the blow. */
 	readonly hitStop: number;
+	/** Breaks a guard instead of being blocked by it. */
+	readonly guardBreak?: boolean;
 }
 
 export interface Ability {
@@ -91,6 +93,7 @@ export const ABILITIES: ReadonlyArray<Ability> = [
 				stun: 1.0,
 				ragdoll: true,
 				hitStop: 0.11,
+				guardBreak: true,
 			},
 		],
 	},

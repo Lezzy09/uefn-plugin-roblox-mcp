@@ -1,6 +1,6 @@
 import { Players } from "@rbxts/services";
 
-export type RateLimitKey = "buyUpgrade" | "saveSettings" | "getState" | "useAbility";
+export type RateLimitKey = "buyUpgrade" | "saveSettings" | "getState" | "useAbility" | "setGuard";
 
 interface BucketConfig {
 	readonly capacity: number;
@@ -16,7 +16,9 @@ const BUCKET_CONFIGS: Record<RateLimitKey, BucketConfig> = {
 	buyUpgrade: { capacity: 6, refillPerSecond: 3 },
 	saveSettings: { capacity: 8, refillPerSecond: 4 },
 	getState: { capacity: 6, refillPerSecond: 2 },
-	useAbility: { capacity: 4, refillPerSecond: 2 },
+	// The punch combo is ~3 casts a second: room for a full combo and a special on top.
+	useAbility: { capacity: 8, refillPerSecond: 4 },
+	setGuard: { capacity: 10, refillPerSecond: 6 },
 };
 
 const playerBuckets = new Map<Player, Map<RateLimitKey, BucketState>>();

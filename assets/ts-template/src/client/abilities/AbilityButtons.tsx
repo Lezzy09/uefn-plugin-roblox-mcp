@@ -10,6 +10,7 @@ import { useInputType } from "../ui/hooks/useInputType";
 import { useSpringControl } from "../ui/hooks/useSpring";
 import { THEME } from "../ui/theme";
 import { getCooldownEnd, subscribeCooldowns, triggerAbility } from "./actions";
+import { holdGuard } from "../combat/guard";
 import { punch } from "./combo";
 
 const BUTTON_SIZE = 74;
@@ -561,6 +562,101 @@ function PunchButton() {
 	);
 }
 
+const GUARD_SIZE = 66;
+
+/** A shield: a rounded plate pointed at the bottom, with a light bar across. */
+function ShieldIcon() {
+	return (
+		<frame
+			AnchorPoint={new Vector2(0.5, 0.5)}
+			Position={UDim2.fromScale(0.5, 0.5)}
+			Size={UDim2.fromOffset(32, 36)}
+			BackgroundTransparency={1}
+		>
+			<frame Size={UDim2.fromScale(1, 0.62)} BackgroundColor3={THEME.colors.ink} BorderSizePixel={0}>
+				<uicorner CornerRadius={new UDim(0.22, 0)} />
+			</frame>
+			{/* The point: a square turned 45 degrees under the plate */}
+			<frame
+				AnchorPoint={new Vector2(0.5, 0.5)}
+				Position={UDim2.fromScale(0.5, 0.6)}
+				Size={UDim2.fromScale(0.62, 0.55)}
+				Rotation={45}
+				BackgroundColor3={THEME.colors.ink}
+				BorderSizePixel={0}
+			>
+				<uicorner CornerRadius={new UDim(0.18, 0)} />
+			</frame>
+			<frame
+				AnchorPoint={new Vector2(0.5, 0.5)}
+				Position={UDim2.fromScale(0.5, 0.36)}
+				Size={UDim2.fromScale(0.56, 0.14)}
+				BackgroundColor3={THEME.colors.panel}
+				BorderSizePixel={0}
+				ZIndex={2}
+			>
+				<uicorner CornerRadius={new UDim(0.5, 0)} />
+			</frame>
+		</frame>
+	);
+}
+
+/** Touch only: hold to guard (F and L2 on the other devices). Above the punch button. */
+function GuardButton() {
+	const pressSpring = useSpringControl(0, SPRINGS.press);
+	const lipHeight = THEME.lip.button;
+	const release = () => {
+		pressSpring.setTarget(0);
+		holdGuard(false);
+	};
+	return (
+		<frame
+			AnchorPoint={new Vector2(0.5, 1)}
+			Position={new UDim2(1, -(22 + BUTTON_SIZE * 2 + 16 + 18 + PUNCH_SIZE / 2), 1, -(138 + PUNCH_SIZE + lipHeight + 14))}
+			Size={UDim2.fromOffset(GUARD_SIZE, GUARD_SIZE + lipHeight)}
+			BackgroundTransparency={1}
+		>
+			<frame
+				Position={UDim2.fromOffset(0, lipHeight)}
+				Size={UDim2.fromOffset(GUARD_SIZE, GUARD_SIZE)}
+				BackgroundColor3={THEME.colors.skyLip}
+				BorderSizePixel={0}
+			>
+				<uicorner CornerRadius={new UDim(1, 0)} />
+				<uistroke Color={THEME.colors.ink} Thickness={THEME.stroke.thick} ApplyStrokeMode={Enum.ApplyStrokeMode.Border} />
+			</frame>
+			<textbutton
+				Text=""
+				AutoButtonColor={false}
+				Selectable={false}
+				Position={pressSpring.binding.map((p) => UDim2.fromOffset(0, math.round(p * lipHeight)))}
+				Size={UDim2.fromOffset(GUARD_SIZE, GUARD_SIZE)}
+				BackgroundColor3={THEME.colors.sky}
+				BorderSizePixel={0}
+				ZIndex={2}
+				Event={{
+					InputBegan: (_rbx, input) => {
+						if (input.UserInputType === Enum.UserInputType.Touch) {
+							pressSpring.setTarget(1);
+							holdGuard(true);
+						}
+					},
+					InputEnded: (_rbx, input) => {
+						if (input.UserInputType === Enum.UserInputType.Touch) {
+							release();
+						}
+					},
+					MouseLeave: release,
+				}}
+			>
+				<uicorner CornerRadius={new UDim(1, 0)} />
+				<uistroke Color={THEME.colors.ink} Thickness={THEME.stroke.thick} ApplyStrokeMode={Enum.ApplyStrokeMode.Border} />
+				<ShieldIcon />
+			</textbutton>
+		</frame>
+	);
+}
+
 /** Two round chunky ability buttons bottom-right above the mobile jump button; hidden when a window is open. */
 export function AbilityButtons() {
 	const loaded = useStore((s) => s.loaded);
@@ -599,6 +695,7 @@ export function AbilityButtons() {
 					<AbilityCircleButton id="dragon" layoutOrder={2} />
 				</frame>
 				{inputType === "touch" && <PunchButton />}
+				{inputType === "touch" && <GuardButton />}
 			</Scaled>
 		</screengui>
 	);

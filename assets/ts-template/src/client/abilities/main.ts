@@ -2,6 +2,7 @@ import { Players } from "@rbxts/services";
 import { AbilityId } from "shared/abilities";
 import { clientNet } from "shared/net";
 import { preloadAttackAnimations } from "../anim";
+import { startGuard } from "../combat/guard";
 import { startHits } from "../combat/hits";
 import { preloadTextures } from "../vfx";
 import { clearCooldown } from "./actions";
@@ -21,6 +22,7 @@ export function start(): void {
 	preloadAttackAnimations();
 	startInput();
 	startHits();
+	startGuard();
 	clientNet.on("abilityUsed", onAbilityUsed);
 	clientNet.on("abilityCancelled", (caster, castId, reason) => {
 		const own: AbilityId | undefined = onAbilityCancelled(caster, castId);
