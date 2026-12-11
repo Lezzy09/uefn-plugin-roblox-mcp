@@ -1,5 +1,6 @@
 import { UserInputService } from "@rbxts/services";
 import { notifyAbilityUsed, triggerAbility } from "./actions";
+import { punch } from "./combo";
 
 export { AbilityButtons } from "./AbilityButtons";
 export { notifyAbilityUsed, triggerAbility };
@@ -15,7 +16,9 @@ export function startInput(): void {
 		if (gameProcessed) {
 			return;
 		}
-		if (input.KeyCode === Enum.KeyCode.Q || input.KeyCode === Enum.KeyCode.ButtonX) {
+		if (input.UserInputType === Enum.UserInputType.MouseButton1 || input.KeyCode === Enum.KeyCode.ButtonR2) {
+			punch();
+		} else if (input.KeyCode === Enum.KeyCode.Q || input.KeyCode === Enum.KeyCode.ButtonX) {
 			triggerAbility("thunder");
 		} else if (input.KeyCode === Enum.KeyCode.E || input.KeyCode === Enum.KeyCode.ButtonR1) {
 			triggerAbility("dragon");

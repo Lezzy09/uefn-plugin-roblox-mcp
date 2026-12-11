@@ -1,5 +1,5 @@
 import { Players, Workspace } from "@rbxts/services";
-import { AbilityId, findAbility, MAX_CAST_REWIND } from "shared/abilities";
+import { AbilityId, COMBO_WINDOW, findAbility, FRONT_REACH, MAX_CAST_REWIND } from "shared/abilities";
 import { landingPoint } from "shared/aim";
 import { serverNet } from "shared/net";
 import { isStunned, onPlayerStunned, pushProps, resolveHit } from "./combat";
@@ -23,6 +23,8 @@ interface ActiveCast {
 
 const lastCast = new Map<Player, Map<AbilityId, number>>();
 const lockedUntil = new Map<Player, number>();
+/** Steps that must wait after a combo finisher. */
+const restUntilOf = new Map<Player, Map<AbilityId, number>>();
 /** Casts whose effects still run: a new cast may start once the caster is free, before the last one ends. */
 const active = new Map<Player, Array<ActiveCast>>();
 let started = false;
@@ -120,8 +122,24 @@ function handleUseAbility(player: Player, rawId: unknown, rawAim: unknown, rawCa
 	if (startedAt < (lockedUntil.get(player) ?? 0) - 0.05) {
 		return reject(player, castId);
 	}
+	// A combo step needs the step before it, recently, and after this step's last use.
+	if (ability.follows !== undefined) {
+		const before = cooldowns.get(ability.follows);
+		if (before === undefined || startedAt - before > COMBO_WINDOW + 0.1 || (previous !== undefined && previous > before)) {
+			return reject(player, castId);
+		}
+	}
+	const restUntil = restUntilOf.get(player)?.get(ability.id);
+	if (restUntil !== undefined && startedAt < restUntil - 0.05) {
+		return reject(player, castId);
+	}
 	cooldowns.set(ability.id, startedAt);
 	lockedUntil.set(player, startedAt + ability.lock);
+	if (ability.rest !== undefined) {
+		const rests = restUntilOf.get(player) ?? new Map<AbilityId, number>();
+		rests.set(ability.rest.id, startedAt + ability.rest.seconds);
+		restUntilOf.set(player, rests);
+	}
 
 	const aim = landingPoint(root.Position, rawAim, ability.range);
 	let origin = root.CFrame;
@@ -144,6 +162,14 @@ function handleUseAbility(player: Player, rawId: unknown, rawAim: unknown, rawCa
 			task.delay(delay, () => {
 				const casterRoot = livingRoot(player);
 				if (casterRoot === undefined || cast.cancelled) {
+					return;
+				}
+				if (hit.center === "front") {
+					// Where the caster faces now: the fist goes where the body turned.
+					const facing = casterRoot.CFrame.LookVector;
+					const flat = new Vector3(facing.X, 0, facing.Z);
+					const forward = flat.Magnitude > 0.05 ? flat.Unit : new Vector3(0, 0, -1);
+					resolveHit(player, ability.id, hit, casterRoot.Position.add(forward.mul(FRONT_REACH)), forward);
 					return;
 				}
 				const center = hit.center === "caster" ? landingPoint(casterRoot.Position, casterRoot.Position, 0) : aim;
@@ -180,5 +206,6 @@ export function start(): void {
 		interrupt(player);
 		lastCast.delete(player);
 		lockedUntil.delete(player);
+		restUntilOf.delete(player);
 	});
 }

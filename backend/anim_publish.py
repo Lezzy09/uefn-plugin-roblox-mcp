@@ -13,6 +13,7 @@ from pathlib import Path
 
 ANIMATIONS_FILE = Path("src") / "shared" / "animations.ts"
 EXPORT_FOLDER = "DuckyAnimationExports"
+FRESH_COPY = "DuckyAnimationExportModules"
 RIGS = ("R6", "R15")
 
 _ENTRY = re.compile(r'^(\s*)(\w+): \{ r6: "([^"]*)", r15: "([^"]*)" \},?\s*$', re.M)
@@ -60,26 +61,36 @@ local ts = scripts and scripts:FindFirstChild("TS")
 if ts == nil or ts:FindFirstChild("anim") == nil or ts.anim:FindFirstChild("export") == nil then
 	error("compile and send the game first (roblox_ts_build): StarterPlayerScripts.TS.anim.export is missing")
 end
-local export = require(ts.anim.export)
-local poses = require(ts.abilities.poses)
+-- A plugin keeps every module it required: copy them so a rebuilt game exports its new clips, not the old ones.
+local leftover = scripts:FindFirstChild("{FRESH_COPY}")
+if leftover then leftover:Destroy() end
+local fresh = ts:Clone()
+fresh.Name = "{FRESH_COPY}"
+fresh.Parent = scripts
 local old = game.ReplicatedStorage:FindFirstChild("{EXPORT_FOLDER}")
 if old then old:Destroy() end
 local folder = Instance.new("Folder")
 folder.Name = "{EXPORT_FOLDER}"
 folder.Parent = game.ReplicatedStorage
 local made = {{}}
-for name, constant in clips do
-	local clip = poses[constant]
-	if clip == nil then error("client/abilities/poses.ts has no " .. constant .. " for the animation " .. name) end
-	for _, rigType in {{ Enum.HumanoidRigType.R6, Enum.HumanoidRigType.R15 }} do
-		local rig = game:GetService("Players"):CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), rigType)
-		local sequence = export.toKeyframeSequence(clip, rig)
-		sequence.Name = name .. "_" .. rigType.Name
-		sequence.Parent = folder
-		rig:Destroy()
-		table.insert(made, {{ name = name, rig = rigType.Name }})
+local ok, problem = pcall(function()
+	local export = require(fresh.anim.export)
+	local poses = require(fresh.abilities.poses)
+	for name, constant in clips do
+		local clip = poses[constant]
+		if clip == nil then error("client/abilities/poses.ts has no " .. constant .. " for the animation " .. name, 0) end
+		for _, rigType in {{ Enum.HumanoidRigType.R6, Enum.HumanoidRigType.R15 }} do
+			local rig = game:GetService("Players"):CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), rigType)
+			local sequence = export.toKeyframeSequence(clip, rig)
+			sequence.Name = name .. "_" .. rigType.Name
+			sequence.Parent = folder
+			rig:Destroy()
+			table.insert(made, {{ name = name, rig = rigType.Name }})
+		end
 	end
-end
+end)
+fresh:Destroy()
+if not ok then error(problem, 0) end
 return HttpService:JSONEncode({{
 	creatorType = game.CreatorType.Name,
 	creatorId = tostring(game.CreatorId),

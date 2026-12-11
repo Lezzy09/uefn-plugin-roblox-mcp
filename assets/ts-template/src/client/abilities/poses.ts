@@ -360,3 +360,5 @@ export const DRAGON_CLIP: Clip = {
 		{ at: 3.05, pose: recover, ease: "out" },
 	],
 };
+
+export { JAB1_CLIP, JAB2_CLIP, JAB3_CLIP, JAB4_CLIP } from "./comboPoses";

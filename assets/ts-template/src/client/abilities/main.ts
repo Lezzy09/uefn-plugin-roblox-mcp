@@ -5,6 +5,7 @@ import { preloadAttackAnimations } from "../anim";
 import { startHits } from "../combat/hits";
 import { preloadTextures } from "../vfx";
 import { clearCooldown } from "./actions";
+import { resetCombo } from "./combo";
 import { onAbilityCancelled, onAbilityUsed } from "./casts";
 import { startInput } from "./input";
 
@@ -26,6 +27,7 @@ export function start(): void {
 		// Refused by the server: the attack never happened, so its cooldown does not run.
 		if (own !== undefined && reason === "refused" && caster === Players.LocalPlayer) {
 			clearCooldown(own);
+			resetCombo();
 		}
 	});
 }

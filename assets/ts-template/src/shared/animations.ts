@@ -6,6 +6,10 @@
 export const ANIMATIONS = {
 	thunder: { r6: "", r15: "" },
 	dragon: { r6: "", r15: "" },
+	jab1: { r6: "", r15: "" },
+	jab2: { r6: "", r15: "" },
+	jab3: { r6: "", r15: "" },
+	jab4: { r6: "", r15: "" },
 };
 
 export type AnimationName = keyof typeof ANIMATIONS;

@@ -1,6 +1,6 @@
-import React, { useBinding, useEffect, useState } from "@rbxts/react";
+import React, { useBinding, useEffect, useRef, useState } from "@rbxts/react";
 import { RunService } from "@rbxts/services";
-import { AbilityId, findAbility } from "shared/abilities";
+import { findAbility, SpecialId } from "shared/abilities";
 import { SPRINGS } from "../fx/motion";
 import { playSfx } from "../fx/sfx";
 import { useStore } from "../store";
@@ -10,6 +10,7 @@ import { useInputType } from "../ui/hooks/useInputType";
 import { useSpringControl } from "../ui/hooks/useSpring";
 import { THEME } from "../ui/theme";
 import { getCooldownEnd, subscribeCooldowns, triggerAbility } from "./actions";
+import { punch } from "./combo";
 
 const BUTTON_SIZE = 74;
 
@@ -28,7 +29,7 @@ interface AbilityStyle {
 	readonly padHint: string;
 }
 
-const ABILITY_STYLES: Record<AbilityId, AbilityStyle> = {
+const ABILITY_STYLES: Record<SpecialId, AbilityStyle> = {
 	thunder: {
 		bg: THEME.colors.sun,
 		hover: THEME.colors.sunHover,
@@ -187,7 +188,7 @@ function formatSeconds(remaining: number): string {
 }
 
 interface AbilityCircleButtonProps {
-	readonly id: AbilityId;
+	readonly id: SpecialId;
 	readonly layoutOrder: number;
 }
 
@@ -423,9 +424,95 @@ function AbilityCircleButton({ id, layoutOrder }: AbilityCircleButtonProps) {
 	);
 }
 
+const PUNCH_SIZE = 96;
+/** While the punch button is held, it keeps punching (the combo buffers the presses). */
+const PUNCH_REPEAT = 0.12;
+
+/** Touch only: the big punch button (left click and R2 punch on the other devices). Fires on press, repeats while held. */
+function PunchButton() {
+	const pressSpring = useSpringControl(0, SPRINGS.press);
+	const lipHeight = THEME.lip.button;
+	const held = useRef(false);
+
+	const startHold = () => {
+		if (held.current) {
+			return;
+		}
+		held.current = true;
+		pressSpring.setTarget(1);
+		punch();
+		task.spawn(() => {
+			while (held.current) {
+				task.wait(PUNCH_REPEAT);
+				if (held.current) {
+					punch();
+				}
+			}
+		});
+	};
+	const endHold = () => {
+		held.current = false;
+		pressSpring.setTarget(0);
+	};
+
+	return (
+		<frame
+			AnchorPoint={new Vector2(1, 1)}
+			Position={new UDim2(1, -(22 + BUTTON_SIZE * 2 + 16 + 18), 1, -138)}
+			Size={UDim2.fromOffset(PUNCH_SIZE, PUNCH_SIZE + lipHeight)}
+			BackgroundTransparency={1}
+		>
+			<frame
+				Position={UDim2.fromOffset(0, lipHeight)}
+				Size={UDim2.fromOffset(PUNCH_SIZE, PUNCH_SIZE)}
+				BackgroundColor3={THEME.colors.ink}
+				BorderSizePixel={0}
+			>
+				<uicorner CornerRadius={new UDim(1, 0)} />
+			</frame>
+			<textbutton
+				Text=""
+				AutoButtonColor={false}
+				Selectable={false}
+				Position={pressSpring.binding.map((p) => UDim2.fromOffset(0, math.round(p * lipHeight)))}
+				Size={UDim2.fromOffset(PUNCH_SIZE, PUNCH_SIZE)}
+				BackgroundColor3={THEME.colors.white}
+				BorderSizePixel={0}
+				ZIndex={2}
+				Event={{
+					InputBegan: (_rbx, input) => {
+						if (input.UserInputType === Enum.UserInputType.Touch) {
+							startHold();
+						}
+					},
+					InputEnded: (_rbx, input) => {
+						if (input.UserInputType === Enum.UserInputType.Touch) {
+							endHold();
+						}
+					},
+					MouseLeave: endHold,
+				}}
+			>
+				<uicorner CornerRadius={new UDim(1, 0)} />
+				<uistroke Color={THEME.colors.ink} Thickness={THEME.stroke.thick} ApplyStrokeMode={Enum.ApplyStrokeMode.Border} />
+				<Text
+					text="👊"
+					variant="number"
+					size={44}
+					color={THEME.colors.ink}
+					alignX={Enum.TextXAlignment.Center}
+					frameSize={UDim2.fromScale(1, 1)}
+					zIndex={3}
+				/>
+			</textbutton>
+		</frame>
+	);
+}
+
 /** Two round chunky ability buttons bottom-right above the mobile jump button; hidden when a window is open. */
 export function AbilityButtons() {
 	const loaded = useStore((s) => s.loaded);
+	const inputType = useInputType();
 	const currentScreen = useStore((s) => s.openScreen);
 
 	if (!loaded) {
@@ -459,6 +546,7 @@ export function AbilityButtons() {
 					<AbilityCircleButton id="thunder" layoutOrder={1} />
 					<AbilityCircleButton id="dragon" layoutOrder={2} />
 				</frame>
+				{inputType === "touch" && <PunchButton />}
 			</Scaled>
 		</screengui>
 	);

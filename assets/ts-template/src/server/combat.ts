@@ -79,7 +79,8 @@ function pushNonPlayer(character: Model, root: BasePart, knock: Vector3, hit: Ab
 	});
 }
 
-export function resolveHit(caster: Player, id: AbilityId, hit: AbilityHit, center: Vector3): void {
+/** Hits everyone in the sphere. `push` sets one direction for all (a punch), else they fly away from the centre. */
+export function resolveHit(caster: Player, id: AbilityId, hit: AbilityHit, center: Vector3, push?: Vector3): void {
 	const casterCharacter = caster.Character;
 	const facing = casterCharacter?.GetPivot().LookVector ?? new Vector3(0, 0, -1);
 	const now = Workspace.GetServerTimeNow();
@@ -87,8 +88,8 @@ export function resolveHit(caster: Player, id: AbilityId, hit: AbilityHit, cente
 	for (const [character, root] of victimsAround(center, hit.radius, casterCharacter)) {
 		const offset = root.Position.sub(center);
 		const flat = new Vector3(offset.X, 0, offset.Z);
-		const away = flat.Magnitude > 0.2 ? flat.Unit : new Vector3(facing.X, 0, facing.Z).Unit;
-		const falloff = math.clamp(1 - offset.Magnitude / hit.radius, 0.35, 1);
+		const away = push ?? (flat.Magnitude > 0.2 ? flat.Unit : new Vector3(facing.X, 0, facing.Z).Unit);
+		const falloff = push !== undefined ? 1 : math.clamp(1 - offset.Magnitude / hit.radius, 0.35, 1);
 		const knock = away.mul(hit.knockback * falloff).add(new Vector3(0, hit.lift * falloff, 0));
 
 		character.FindFirstChildOfClass("Humanoid")?.TakeDamage(hit.damage);
