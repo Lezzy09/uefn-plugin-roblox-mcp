@@ -31,9 +31,14 @@ class FakeHub:
         if method == "ping":
             return {"place_id": 0, "place_name": "Place1"}
         if method in ("play_start", "play_stop"):
-            play = [{"session": c, "context": c, "place_name": "Place1"} for c in ("server", "client")]
+            count = params.get("players", 1)
+            play = [{"session": "server", "context": "server", "place_name": "Place1"}] + [
+                {"session": f"client{n}", "context": "client", "place_name": "Game"} for n in range(count, 0, -1)
+            ]
             self.rows = self.rows[:1] + (play if method == "play_start" else [])
             return {}
+        if method == "run" and params.get("code") == st._PLAYER_NAME:
+            return {"returned": [f"Player{str(kw['session'])[len('client'):]}"]}
         if method == "script_read":
             return {"path": params["path"], "class": "Script", "source": self.source, "lines": 2}
         if method == "script_write":
@@ -162,11 +167,26 @@ def test_playtest_starts_from_edit_and_stops_from_the_server(kit, monkeypatch) -
     hub, run = kit
     assert run("playtest", "start")["playing"] is True
     assert run("playtest", "stop")["playing"] is False
-    assert [(m, kw["context"]) for m, _, kw in hub.calls] == [("play_start", "edit"), ("play_stop", "server")]
+    assert [(m, kw["context"]) for m, _, kw in hub.calls if m != "run"] == [("play_start", "edit"), ("play_stop", "server")]
     assert run("playtest", "jump")["ok"] is False
     monkeypatch.setattr(st, "PLAY_WAIT_S", 0.2)
     monkeypatch.setattr(hub, "call", lambda *a, **k: {})
     assert "did not start" in run("playtest", "start")["error"]
+
+
+def test_playtest_with_several_players_names_each_client(kit) -> None:
+    hub, run = kit
+    out = run("playtest", "start", players=3)
+    assert hub.calls[0][1] == {"players": 3}
+    assert out["players"] == [
+        {"player": "Player1", "session": "client1"},
+        {"player": "Player2", "session": "client2"},
+        {"player": "Player3", "session": "client3"},
+    ]
+    run("playtest", "stop")
+    run("playtest", "start", players=40)
+    starts = [params for method, params, _ in hub.calls if method == "play_start"]
+    assert starts[-1] == {"players": 8}
 
 
 def test_hub_errors_are_returned_as_text(kit) -> None:

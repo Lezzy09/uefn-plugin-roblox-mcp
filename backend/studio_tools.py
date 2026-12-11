@@ -178,17 +178,48 @@ def build_status() -> dict[str, Any]:
 PLAY_WAIT_S = 60.0
 
 
-def _wait_for_play(running: bool) -> dict[str, Any]:
+MAX_PLAYERS = 8
+# The player's name once its window is ready (a new client window starts with a 1x1 view).
+_PLAYER_NAME = (
+    "local p = game:GetService('Players').LocalPlayer local c = workspace.CurrentCamera "
+    "if p and game:IsLoaded() and c and c.ViewportSize.X > 2 then return p.Name end return ''"
+)
+
+
+def _wait_for_play(running: bool, players: int = 1) -> dict[str, Any]:
+    """Wait until the server and ``players`` clients are connected (or, when stopping, all are gone)."""
     deadline = time.monotonic() + PLAY_WAIT_S
     while True:
         rows = hub().sessions()
-        live = {r["context"] for r in rows} & {"server", "client"}
-        if live == ({"server", "client"} if running else set()):
-            return {"playing": running, "sessions": rows}
+        servers = sum(1 for r in rows if r["context"] == "server")
+        clients = [r for r in rows if r["context"] == "client"]
+        if running and servers == 1 and len(clients) >= players:
+            return {"playing": True, "sessions": rows, "players": _player_sessions(clients)}
+        if not running and servers == 0 and not clients:
+            return {"playing": False, "sessions": rows}
         if time.monotonic() > deadline:
             want = "start" if running else "stop"
             raise HubError(f"The playtest did not {want} within {PLAY_WAIT_S:g} s. Look at Studio: a dialog may be open.")
         time.sleep(0.1)
+
+
+def _player_sessions(clients: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Which player each client session is: pass that session to the other tools to act as this player."""
+    out = []
+    for row in clients:
+        name = ""
+        deadline = time.monotonic() + 30
+        while not name and time.monotonic() < deadline:
+            try:
+                answer = hub().call("run", {"code": _PLAYER_NAME}, context="client", session=row["session"], timeout=10)
+                returned = answer.get("returned") if isinstance(answer, dict) else None
+                name = str(returned[0]) if returned else ""
+            except HubError:
+                pass
+            if not name:
+                time.sleep(0.25)
+        out.append({"player": name, "session": row["session"]})
+    return sorted(out, key=lambda r: r["player"])
 
 
 # -- tools ----------------------------------------------------------------------------------
@@ -265,6 +296,32 @@ def publish_animation(encoded: str, name: str, group_id: str = "") -> dict[str, 
         raise cloud.CloudError("Roblox returned no asset id", detail=response)
     return {"asset_id": asset_id, "content": f"rbxassetid://{asset_id}", "bytes": len(data)}
 
+
+# A full-view colour the capture looks for, to tell apart client windows that look alike (a multiplayer test).
+_MARK_CODE = """
+local player = game:GetService("Players").LocalPlayer
+local gui = Instance.new("ScreenGui")
+gui.Name = "DuckyCaptureMarker"
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 2147483647
+local fill = Instance.new("Frame")
+fill.Size = UDim2.fromScale(1, 1)
+fill.BackgroundColor3 = Color3.fromRGB(%d, %d, %d)
+fill.BorderSizePixel = 0
+fill.Parent = gui
+gui.Parent = player:WaitForChild("PlayerGui")
+game:GetService("RunService").RenderStepped:Wait()
+game:GetService("RunService").RenderStepped:Wait()
+return true
+""" % studio_capture.MARKER
+_UNMARK_CODE = """
+local player = game:GetService("Players").LocalPlayer
+local gui = player and player:FindFirstChildOfClass("PlayerGui") and player.PlayerGui:FindFirstChild("DuckyCaptureMarker")
+if gui then gui:Destroy() end
+return true
+"""
+# session -> the Studio window found for it, so the marker shows once per session.
+_capture_windows: dict[str, int] = {}
 
 _VIEW_CODE = """
 local camera = workspace.CurrentCamera
@@ -425,13 +482,14 @@ def register_tools(api: Any) -> None:
         return _answer(go)
 
     @tool("roblox_studio_playtest")
-    def roblox_studio_playtest(action: str, session: str = "") -> str:
-        """action="start" plays the open place with one player and waits until it runs; "stop" ends it. While it runs, use context="server" or "client" in the other tools."""
+    def roblox_studio_playtest(action: str, players: int = 1, session: str = "") -> str:
+        """action="start" plays the open place and waits until it runs; "stop" ends it. While it runs, use context="server" or "client" in the other tools. players=2..8 starts a real multiplayer test (a server and one Studio window per player): the answer lists each player's client session, pass it as session to act as that player."""
 
         def go() -> Any:
             if action == "start":
-                ask("play_start", {}, "edit", session)
-                return _wait_for_play(True)
+                count = max(1, min(MAX_PLAYERS, int(players)))
+                ask("play_start", {"players": count}, "edit", session)
+                return _wait_for_play(True, count)
             if action == "stop":
                 ask("play_stop", {}, "server", session)
                 return _wait_for_play(False)
@@ -471,7 +529,7 @@ def register_tools(api: Any) -> None:
         frames: int = 1, seconds: float = 2.0, code: str = "", context: str = "client", columns: int = 4,
         session: str = "",
     ) -> Any:
-        """See Studio's 3D view. frames=1: one picture. frames>1: that many pictures (24 at most) spread over seconds, as one sheet with the time of each: check an effect or an animation frame by frame. code runs first in context and must return at once; to act as the player, have it put a LocalScript in LocalPlayer.PlayerScripts (modules required from run itself are separate copies of the game's). Works while another window covers Studio. Windows only for now."""
+        """See Studio's 3D view. frames=1: one picture. frames>1: that many pictures (24 at most) spread over seconds, as one sheet with the time of each: check an effect or an animation frame by frame. code runs first in context and must return at once; to act as the player, have it put a LocalScript in LocalPlayer.PlayerScripts (modules required from run itself are separate copies of the game's). In a multiplayer test pass the player's client session. Works while another window covers Studio. Windows only for now."""
 
         def go() -> Any:
             if code:
@@ -482,7 +540,7 @@ def register_tools(api: Any) -> None:
             returned = view.get("returned") if isinstance(view, dict) else None
             viewport = (float(returned[0]), float(returned[1])) if isinstance(returned, list) and len(returned) >= 3 else None
             place = str(returned[2]) if viewport else ""
-            hwnd = studio_capture.pick_window(place, viewport)
+            hwnd = _capture_window(place, viewport, context, session)
             count = max(1, min(int(frames), 24))
             if count == 1:
                 picture = studio_capture.grab(hwnd, viewport)
@@ -502,6 +560,25 @@ def register_tools(api: Any) -> None:
 
             return [text, Image(path=path)]
         return text
+
+    def _capture_window(place: str, viewport: tuple[float, float] | None, context: str, session: str) -> int:
+        windows = studio_capture.candidate_windows(place, viewport)
+        if len(windows) == 1:
+            return int(windows[0]["hwnd"])
+        if context != "client":
+            return studio_capture.pick_window(place, viewport)
+        known = _capture_windows.get(session)
+        if session and known in {w["hwnd"] for w in windows}:
+            return int(known)
+        ask("run", {"code": _MARK_CODE, "timeout": 5}, context, session, 10.0)
+        try:
+            hwnd = studio_capture.marked_window(windows, viewport)
+        finally:
+            ask("run", {"code": _UNMARK_CODE, "timeout": 5}, context, session, 10.0)
+        studio_capture.wait_unmarked(hwnd, viewport)
+        if session:
+            _capture_windows[session] = hwnd
+        return hwnd
 
     @tool("roblox_ts_publish_animations")
     def roblox_ts_publish_animations(project: str, group_id: str = "", session: str = "") -> str:

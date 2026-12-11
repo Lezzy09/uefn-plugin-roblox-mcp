@@ -152,8 +152,8 @@ def _print_window(hwnd: int) -> Any:
         u.ReleaseDC(hwnd, hdc)
 
 
-def pick_window(place: str = "", viewport: tuple[float, float] | None = None) -> int:
-    """The Studio window showing this session: one whose 3D view has its size, then its place name in the title."""
+def candidate_windows(place: str = "", viewport: tuple[float, float] | None = None) -> list[dict[str, Any]]:
+    """Studio windows that may show this session: whose 3D view has its size, then with its place in the title."""
     windows = studio_windows()
     if not windows:
         raise CaptureError("No Roblox Studio window is open")
@@ -164,10 +164,47 @@ def pick_window(place: str = "", viewport: tuple[float, float] | None = None) ->
     if len(windows) > 1 and place:
         named = [w for w in windows if place.lower() in w["title"].lower()]
         windows = named or windows
+    return windows
+
+
+def pick_window(place: str = "", viewport: tuple[float, float] | None = None) -> int:
+    """The Studio window showing this session, when only one can be."""
+    windows = candidate_windows(place, viewport)
     if len(windows) == 1:
         return windows[0]["hwnd"]
     names = ", ".join(w["title"] for w in windows)
     raise CaptureError(f"Several Studio windows could be this place ({names}): resize one, or close the other")
+
+
+MARKER = (255, 0, 255)
+
+
+def shows_marker(image: Any, tolerance: int = 24) -> bool:
+    """True when the middle of the picture is the marker colour (the session painted its view with it)."""
+    pixel = image.convert("RGB").getpixel((image.width // 2, image.height // 2))
+    return all(abs(int(c) - m) <= tolerance for c, m in zip(pixel, MARKER))
+
+
+MARK_WAIT_S = 2.0
+
+
+def marked_window(windows: list[dict[str, Any]], viewport: tuple[float, float] | None) -> int:
+    """Among look-alike windows, the one whose view shows the marker (a window behind others redraws late)."""
+    deadline = time.monotonic() + MARK_WAIT_S
+    while True:
+        marked = [w["hwnd"] for w in windows if shows_marker(grab(w["hwnd"], viewport))]
+        if len(marked) == 1:
+            return marked[0]
+        if time.monotonic() > deadline:
+            raise CaptureError("Could not tell which Studio window shows this player: keep its window open and not minimised")
+        time.sleep(0.05)
+
+
+def wait_unmarked(hwnd: int, viewport: tuple[float, float] | None) -> None:
+    """Wait until the window has drawn its view again without the marker."""
+    deadline = time.monotonic() + MARK_WAIT_S
+    while shows_marker(grab(hwnd, viewport)) and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 def grab(hwnd: int, viewport: tuple[float, float] | None) -> Any:

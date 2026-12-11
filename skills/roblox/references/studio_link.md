@@ -78,3 +78,12 @@ return true
 Place the camera from that script too (`CameraType = Scriptable`). Look at every sheet: a look you have not
 seen is not done. Windows only for now; elsewhere use the official MCP's `screen_capture`.
 Keyboard and mouse input are still the official MCP's (`roblox_call`).
+
+## Several players
+
+`roblox_studio_playtest("start", players=2)` (up to 8) starts a real multiplayer test: a server window and one
+Studio window per player, each its own client. The answer lists `players: [{player, session}]`; pass a player's
+`session` to `run`, `console` and `capture` to act and look as that player (without it, a call with
+`context="client"` is refused: there are several). Use it for everything two players must see the same way:
+one attacks (a LocalScript in its PlayerScripts), the other logs what it receives and its health, both capture.
+`roblox_studio_playtest("stop")` closes every window of the test.

@@ -53,7 +53,10 @@ class Studio:
 def test_tool_runs_code_then_captures_a_sheet(monkeypatch, tmp_path) -> None:
     studio = Studio()
     monkeypatch.setattr(st, "hub", lambda: studio)
-    monkeypatch.setattr(sc, "pick_window", lambda place, viewport: 7 if (place, viewport) == ("Arena", (800.0, 450.0)) else 0)
+    monkeypatch.setattr(
+        sc, "candidate_windows",
+        lambda place, viewport: [{"hwnd": 7 if (place, viewport) == ("Arena", (800.0, 450.0)) else 0, "title": "Arena"}],
+    )
     monkeypatch.setattr(sc, "grab", lambda hwnd, viewport: Image.new("RGB", (800, 450)))
     monkeypatch.setattr(sc.time, "sleep", lambda s: None)
     saved = tmp_path / "shot.png"
@@ -70,8 +73,23 @@ def test_tool_reports_capture_errors(monkeypatch) -> None:
     monkeypatch.setattr(st, "hub", lambda: Studio())
     def fail(place, viewport):  # type: ignore[no-untyped-def]
         raise sc.CaptureError("No Roblox Studio window is open")
-    monkeypatch.setattr(sc, "pick_window", fail)
+    monkeypatch.setattr(sc, "candidate_windows", fail)
     api = FakeApi()
     st.register_tools(api)
     out = json.loads(api.tools["roblox_studio_capture"]())
     assert out == {"ok": False, "error": "No Roblox Studio window is open"}
+
+
+def test_marker_picks_the_window_painted_by_the_session(monkeypatch) -> None:
+    plain = Image.new("RGB", (40, 30), (90, 120, 160))
+    painted = Image.new("RGB", (40, 30), sc.MARKER)
+    assert sc.shows_marker(painted) and not sc.shows_marker(plain)
+    pictures = {1: plain, 2: painted, 3: plain}
+    monkeypatch.setattr(sc, "grab", lambda hwnd, viewport: pictures[hwnd])
+    windows = [{"hwnd": h, "title": "Place1 - Roblox Studio"} for h in (1, 2, 3)]
+    assert sc.marked_window(windows, None) == 2
+    pictures[3] = painted
+    monkeypatch.setattr(sc, "MARK_WAIT_S", 0.0)
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    with pytest.raises(sc.CaptureError):
+        sc.marked_window(windows, None)

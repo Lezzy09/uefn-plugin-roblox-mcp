@@ -1089,18 +1089,27 @@ return {
 <Item class="ModuleScript" referent="RBX11"><Properties><string name="Name">play</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
+local expectOptionalInteger = _context.expectOptionalInteger
 local fail = _context.fail
 local getContext = _context.getContext
 local StudioTestService = game:GetService("StudioTestService")
---* Start Play (one player). The call that starts it lasts as long as the playtest, so it gets its own thread. 
-local function handlePlayStart()
+--* Most players Studio can simulate in one test. 
+local MAX_PLAYERS = 8
+--[[
+	*
+	 * Start Play: one player in this window, or `players` (2-8) real players, each a client window of its own with
+	 * the server in another. The call that starts it lasts as long as the playtest, so it gets its own thread.
+	 
+]]
+local function handlePlayStart(params)
 	if getContext() ~= "edit" then
 		fail("A playtest is started from the edit session.")
 	end
+	local players = expectOptionalInteger(params.players, "players", 1, 1, MAX_PLAYERS)
 	local failure
 	task.spawn(function()
 		local ok, err = pcall(function()
-			return StudioTestService:ExecutePlayModeAsync({})
+			return if players &gt; 1 then StudioTestService:ExecuteMultiplayerTestAsync(players, {}) else StudioTestService:ExecutePlayModeAsync({})
 		end)
 		if not ok then
 			failure = tostring(err)
@@ -1113,6 +1122,7 @@ local function handlePlayStart()
 	end
 	return {
 		starting = true,
+		players = players,
 	}
 end
 local function handlePlayStop()

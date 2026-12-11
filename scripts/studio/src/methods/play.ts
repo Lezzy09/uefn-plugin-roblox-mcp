@@ -1,15 +1,26 @@
-import { fail, getContext } from "../context";
+import { expectOptionalInteger, fail, getContext } from "../context";
 
 const StudioTestService = game.GetService("StudioTestService");
 
-/** Start Play (one player). The call that starts it lasts as long as the playtest, so it gets its own thread. */
-export function handlePlayStart(): unknown {
+/** Most players Studio can simulate in one test. */
+const MAX_PLAYERS = 8;
+
+/**
+ * Start Play: one player in this window, or `players` (2-8) real players, each a client window of its own with
+ * the server in another. The call that starts it lasts as long as the playtest, so it gets its own thread.
+ */
+export function handlePlayStart(params: Record<string, unknown>): unknown {
 	if (getContext() !== "edit") {
 		fail("A playtest is started from the edit session.");
 	}
+	const players = expectOptionalInteger(params.players, "players", 1, 1, MAX_PLAYERS);
 	let failure: string | undefined;
 	task.spawn(() => {
-		const [ok, err] = pcall(() => StudioTestService.ExecutePlayModeAsync({}));
+		const [ok, err] = pcall(() =>
+			players > 1
+				? StudioTestService.ExecuteMultiplayerTestAsync(players, {})
+				: StudioTestService.ExecutePlayModeAsync({}),
+		);
 		if (!ok) {
 			failure = tostring(err);
 		}
@@ -19,7 +30,7 @@ export function handlePlayStart(): unknown {
 	if (failure !== undefined) {
 		fail(`Studio did not start the playtest: ${failure}`);
 	}
-	return { starting: true };
+	return { starting: true, players };
 }
 
 export function handlePlayStop(): unknown {

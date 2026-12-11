@@ -58,6 +58,7 @@ The attacker's own client starts the attack at once (no wait for the server), th
   by reason ("cast", "stun") so one never frees the other.
 - Training dummies (`server/dummies.ts`, `TRAINING` in `shared/config.ts`) stand in front of the spawn: test every
   hit there. Set `dummies` to 0 for a real game.
+  Then test player against player: `roblox_studio_playtest("start", players=2)` (see studio_link.md, Several players).
 - The basic attack is a punch combo (left click, R2, the big fist button on touch): `jab1`..`jab4` in
   `shared/abilities.ts`, chained with `follows` (the server refuses a step without the one before it, within
   `COMBO_WINDOW`) and a `rest` after the finisher. `client/abilities/combo.ts` picks the step and keeps a press made
