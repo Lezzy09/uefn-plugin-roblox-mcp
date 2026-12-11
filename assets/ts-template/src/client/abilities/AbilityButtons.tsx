@@ -1,6 +1,6 @@
-import React, { useBinding, useEffect, useRef, useState } from "@rbxts/react";
+import React, { useBinding, useEffect, useState } from "@rbxts/react";
 import { RunService } from "@rbxts/services";
-import { findAbility, SpecialId } from "shared/abilities";
+import { AbilityId, findAbility } from "shared/abilities";
 import { SPRINGS } from "../fx/motion";
 import { playSfx } from "../fx/sfx";
 import { useStore } from "../store";
@@ -10,8 +10,6 @@ import { useInputType } from "../ui/hooks/useInputType";
 import { useSpringControl } from "../ui/hooks/useSpring";
 import { THEME } from "../ui/theme";
 import { getCooldownEnd, subscribeCooldowns, triggerAbility } from "./actions";
-import { holdGuard } from "../combat/guard";
-import { punch } from "./combo";
 
 const BUTTON_SIZE = 74;
 
@@ -30,7 +28,7 @@ interface AbilityStyle {
 	readonly padHint: string;
 }
 
-const ABILITY_STYLES: Record<SpecialId, AbilityStyle> = {
+const ABILITY_STYLES: Record<AbilityId, AbilityStyle> = {
 	thunder: {
 		bg: THEME.colors.sun,
 		hover: THEME.colors.sunHover,
@@ -46,65 +44,6 @@ const ABILITY_STYLES: Record<SpecialId, AbilityStyle> = {
 		padHint: "R1",
 	},
 };
-
-/** A front-facing fist: four knuckles over the palm, the thumb folded across. */
-function FistIcon() {
-	const knuckles = [0, 1, 2, 3];
-	return (
-		<frame
-			AnchorPoint={new Vector2(0.5, 0.5)}
-			Position={UDim2.fromScale(0.5, 0.52)}
-			Size={UDim2.fromOffset(56, 52)}
-			BackgroundTransparency={1}
-		>
-			{/* Palm */}
-			<frame
-				Position={UDim2.fromScale(0.08, 0.3)}
-				Size={UDim2.fromScale(0.84, 0.66)}
-				BackgroundColor3={THEME.colors.ink}
-				BorderSizePixel={0}
-			>
-				<uicorner CornerRadius={new UDim(0.28, 0)} />
-			</frame>
-			{/* Knuckles, each with a light top so they read as separate fingers */}
-			{knuckles.map((i) => (
-				<frame
-					key={`knuckle${i}`}
-					Position={UDim2.fromScale(0.08 + i * 0.21, 0.04 + (i === 0 || i === 3 ? 0.06 : 0))}
-					Size={UDim2.fromScale(0.21, 0.44)}
-					BackgroundColor3={THEME.colors.ink}
-					BorderSizePixel={0}
-					ZIndex={2}
-				>
-					<uicorner CornerRadius={new UDim(0.5, 0)} />
-					<frame
-						AnchorPoint={new Vector2(0.5, 0)}
-						Position={UDim2.fromScale(0.5, 0.16)}
-						Size={UDim2.fromScale(0.42, 0.16)}
-						BackgroundColor3={THEME.colors.panel}
-						BackgroundTransparency={0.25}
-						BorderSizePixel={0}
-						ZIndex={3}
-					>
-						<uicorner CornerRadius={new UDim(0.5, 0)} />
-					</frame>
-				</frame>
-			))}
-			{/* Thumb across the fingers */}
-			<frame
-				Position={UDim2.fromScale(0.12, 0.5)}
-				Size={UDim2.fromScale(0.58, 0.2)}
-				Rotation={-6}
-				BackgroundColor3={THEME.colors.sun}
-				BorderSizePixel={0}
-				ZIndex={4}
-			>
-				<uicorner CornerRadius={new UDim(0.5, 0)} />
-				<uistroke Color={THEME.colors.ink} Thickness={2.5} />
-			</frame>
-		</frame>
-	);
-}
 
 function ThunderIcon() {
 	return (
@@ -248,7 +187,7 @@ function formatSeconds(remaining: number): string {
 }
 
 interface AbilityCircleButtonProps {
-	readonly id: SpecialId;
+	readonly id: AbilityId;
 	readonly layoutOrder: number;
 }
 
@@ -484,183 +423,9 @@ function AbilityCircleButton({ id, layoutOrder }: AbilityCircleButtonProps) {
 	);
 }
 
-const PUNCH_SIZE = 96;
-/** While the punch button is held, it keeps punching (the combo buffers the presses). */
-const PUNCH_REPEAT = 0.12;
-
-/** Touch only: the big punch button (left click and R2 punch on the other devices). Fires on press, repeats while held. */
-function PunchButton() {
-	const pressSpring = useSpringControl(0, SPRINGS.press);
-	const lipHeight = THEME.lip.button;
-	const held = useRef(false);
-
-	const startHold = () => {
-		if (held.current) {
-			return;
-		}
-		held.current = true;
-		pressSpring.setTarget(1);
-		punch();
-		task.spawn(() => {
-			while (held.current) {
-				task.wait(PUNCH_REPEAT);
-				if (held.current) {
-					punch();
-				}
-			}
-		});
-	};
-	const endHold = () => {
-		held.current = false;
-		pressSpring.setTarget(0);
-	};
-
-	return (
-		<frame
-			AnchorPoint={new Vector2(1, 1)}
-			Position={new UDim2(1, -(22 + BUTTON_SIZE * 2 + 16 + 18), 1, -138)}
-			Size={UDim2.fromOffset(PUNCH_SIZE, PUNCH_SIZE + lipHeight)}
-			BackgroundTransparency={1}
-		>
-			<frame
-				Position={UDim2.fromOffset(0, lipHeight)}
-				Size={UDim2.fromOffset(PUNCH_SIZE, PUNCH_SIZE)}
-				BackgroundColor3={THEME.colors.tealLip}
-				BorderSizePixel={0}
-			>
-				<uicorner CornerRadius={new UDim(1, 0)} />
-				<uistroke Color={THEME.colors.ink} Thickness={THEME.stroke.thick} ApplyStrokeMode={Enum.ApplyStrokeMode.Border} />
-			</frame>
-			<textbutton
-				Text=""
-				AutoButtonColor={false}
-				Selectable={false}
-				Position={pressSpring.binding.map((p) => UDim2.fromOffset(0, math.round(p * lipHeight)))}
-				Size={UDim2.fromOffset(PUNCH_SIZE, PUNCH_SIZE)}
-				BackgroundColor3={THEME.colors.teal}
-				BorderSizePixel={0}
-				ZIndex={2}
-				Event={{
-					InputBegan: (_rbx, input) => {
-						if (input.UserInputType === Enum.UserInputType.Touch) {
-							startHold();
-						}
-					},
-					InputEnded: (_rbx, input) => {
-						if (input.UserInputType === Enum.UserInputType.Touch) {
-							endHold();
-						}
-					},
-					MouseLeave: endHold,
-				}}
-			>
-				<uicorner CornerRadius={new UDim(1, 0)} />
-				<uistroke Color={THEME.colors.ink} Thickness={THEME.stroke.thick} ApplyStrokeMode={Enum.ApplyStrokeMode.Border} />
-				<FistIcon />
-			</textbutton>
-		</frame>
-	);
-}
-
-const GUARD_SIZE = 66;
-
-/** A shield: a rounded plate pointed at the bottom, with a light bar across. */
-function ShieldIcon() {
-	return (
-		<frame
-			AnchorPoint={new Vector2(0.5, 0.5)}
-			Position={UDim2.fromScale(0.5, 0.5)}
-			Size={UDim2.fromOffset(32, 36)}
-			BackgroundTransparency={1}
-		>
-			<frame Size={UDim2.fromScale(1, 0.62)} BackgroundColor3={THEME.colors.ink} BorderSizePixel={0}>
-				<uicorner CornerRadius={new UDim(0.22, 0)} />
-			</frame>
-			{/* The point: a square turned 45 degrees under the plate */}
-			<frame
-				AnchorPoint={new Vector2(0.5, 0.5)}
-				Position={UDim2.fromScale(0.5, 0.6)}
-				Size={UDim2.fromScale(0.62, 0.55)}
-				Rotation={45}
-				BackgroundColor3={THEME.colors.ink}
-				BorderSizePixel={0}
-			>
-				<uicorner CornerRadius={new UDim(0.18, 0)} />
-			</frame>
-			<frame
-				AnchorPoint={new Vector2(0.5, 0.5)}
-				Position={UDim2.fromScale(0.5, 0.36)}
-				Size={UDim2.fromScale(0.56, 0.14)}
-				BackgroundColor3={THEME.colors.panel}
-				BorderSizePixel={0}
-				ZIndex={2}
-			>
-				<uicorner CornerRadius={new UDim(0.5, 0)} />
-			</frame>
-		</frame>
-	);
-}
-
-/** Touch only: hold to guard (F and L2 on the other devices). Above the punch button. */
-function GuardButton() {
-	const pressSpring = useSpringControl(0, SPRINGS.press);
-	const lipHeight = THEME.lip.button;
-	const release = () => {
-		pressSpring.setTarget(0);
-		holdGuard(false);
-	};
-	return (
-		<frame
-			AnchorPoint={new Vector2(0.5, 1)}
-			Position={new UDim2(1, -(22 + BUTTON_SIZE * 2 + 16 + 18 + PUNCH_SIZE / 2), 1, -(138 + PUNCH_SIZE + lipHeight + 14))}
-			Size={UDim2.fromOffset(GUARD_SIZE, GUARD_SIZE + lipHeight)}
-			BackgroundTransparency={1}
-		>
-			<frame
-				Position={UDim2.fromOffset(0, lipHeight)}
-				Size={UDim2.fromOffset(GUARD_SIZE, GUARD_SIZE)}
-				BackgroundColor3={THEME.colors.skyLip}
-				BorderSizePixel={0}
-			>
-				<uicorner CornerRadius={new UDim(1, 0)} />
-				<uistroke Color={THEME.colors.ink} Thickness={THEME.stroke.thick} ApplyStrokeMode={Enum.ApplyStrokeMode.Border} />
-			</frame>
-			<textbutton
-				Text=""
-				AutoButtonColor={false}
-				Selectable={false}
-				Position={pressSpring.binding.map((p) => UDim2.fromOffset(0, math.round(p * lipHeight)))}
-				Size={UDim2.fromOffset(GUARD_SIZE, GUARD_SIZE)}
-				BackgroundColor3={THEME.colors.sky}
-				BorderSizePixel={0}
-				ZIndex={2}
-				Event={{
-					InputBegan: (_rbx, input) => {
-						if (input.UserInputType === Enum.UserInputType.Touch) {
-							pressSpring.setTarget(1);
-							holdGuard(true);
-						}
-					},
-					InputEnded: (_rbx, input) => {
-						if (input.UserInputType === Enum.UserInputType.Touch) {
-							release();
-						}
-					},
-					MouseLeave: release,
-				}}
-			>
-				<uicorner CornerRadius={new UDim(1, 0)} />
-				<uistroke Color={THEME.colors.ink} Thickness={THEME.stroke.thick} ApplyStrokeMode={Enum.ApplyStrokeMode.Border} />
-				<ShieldIcon />
-			</textbutton>
-		</frame>
-	);
-}
-
 /** Two round chunky ability buttons bottom-right above the mobile jump button; hidden when a window is open. */
 export function AbilityButtons() {
 	const loaded = useStore((s) => s.loaded);
-	const inputType = useInputType();
 	const currentScreen = useStore((s) => s.openScreen);
 
 	if (!loaded) {
@@ -694,8 +459,6 @@ export function AbilityButtons() {
 					<AbilityCircleButton id="thunder" layoutOrder={1} />
 					<AbilityCircleButton id="dragon" layoutOrder={2} />
 				</frame>
-				{inputType === "touch" && <PunchButton />}
-				{inputType === "touch" && <GuardButton />}
 			</Scaled>
 		</screengui>
 	);

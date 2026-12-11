@@ -38,8 +38,6 @@ tag (`CoinSpawn` marks where coins appear).
 | Add a sound | `roblox_sound_search`, then one row in `client/fx/sfx.ts` |
 | Add an attack or spell | `shared/abilities.ts` (id, cooldown, lock, hits), then `client/abilities/<id>.ts` with `play(caster, origin, aim, startAt)` returning a `CastHandle`, wired in `client/abilities/casts.ts` (see Combat) |
 | Change damage, knockback, stun | the `hits` of the attack in `shared/abilities.ts` |
-| Change blocking (damage through, break) | `shared/guard.ts`; which hits break it: `guardBreak` in `shared/abilities.ts` |
-| Change the punch combo (steps, timing) | `jab1`..`jab4`, `COMBO`, `COMBO_WINDOW` in `shared/abilities.ts`; poses in `client/abilities/comboPoses.ts` (see Combat) |
 | Animate a character (attack pose, emote) | `client/abilities/poses.ts`: a `Clip`, played with `playAttackAnimation`; publish them all with `roblox_ts_publish_animations` (see Effects) |
 | Make an effect | Only from `client/vfx` (see below) |
 
@@ -60,18 +58,6 @@ The attacker's own client starts the attack at once (no wait for the server), th
 - Training dummies (`server/dummies.ts`, `TRAINING` in `shared/config.ts`) stand in front of the spawn: test every
   hit there. Set `dummies` to 0 for a real game.
   Then test player against player: `roblox_studio_playtest("start", players=2)` (see studio_link.md, Several players).
-- The basic attack is a punch combo (left click, R2, the big fist button on touch): `jab1`..`jab4` in
-  `shared/abilities.ts`, chained with `follows` (the server refuses a step without the one before it, within
-  `COMBO_WINDOW`) and a `rest` after the finisher. `client/abilities/combo.ts` picks the step and keeps a press made
-  during a punch so fast clicking never drops one. Punch hits use `center: "front"`: a sphere `FRONT_REACH` ahead,
-  everyone pushed the way the attacker faces. Clips are in `comboPoses.ts`; to add a step, add the ability, its
-  clip, its line in `shared/animations.ts`, and extend `COMBO`.
-- Guard: hold F (L2, the shield button on touch). `shared/guard.ts` holds the numbers (chip damage, how wide the
-  front is, break stun and cooldown). The server tags a guarding character "Guarding" (every client shows the
-  pose from the tag) and decides in `server/combat.ts`: a blow from the front is `guarded("blocked")` instead of
-  `hit`; a hit with `guardBreak: true` breaks it (`guarded("broken")`, then the hit with a longer stun). The guard
-  turns with the camera, so a player aims it. Attacking is refused while guarding, guarding while attacking or
-  stunned. The last training dummy (`TRAINING.guardingDummies`) always guards: hit it from the front and behind.
 
 ## Effects (VFX)
 

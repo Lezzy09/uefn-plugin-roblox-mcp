@@ -23,12 +23,12 @@ function rootOf(character: Model): BasePart | undefined {
 function onHit(
 	victim: Model,
 	attacker: Player,
-	id: AbilityId,
+	_id: AbilityId,
 	knock: Vector3,
 	stun: number,
 	ragdoll: boolean,
 	hitStop: number,
-	damage: number,
+	_damage: number,
 ): void {
 	const root = rootOf(victim);
 	if (root === undefined) {
@@ -37,27 +37,15 @@ function onHit(
 	const me = Players.LocalPlayer;
 	const at = root.Position;
 
-	// The blow: a white-hot pop on the body, both fighters hold for a few frames. Bigger blows, bigger pop.
-	const weight = math.clamp(damage / 30, 0.2, 1);
-	sprite("impact", at, { size: 3 + 4 * weight, grow: 1.5, life: 0.12 + 0.04 * weight, rotation: math.random() * 360 });
-	burst("flash", at, { count: 2 + math.floor(2 * weight), scale: 0.7 + 0.5 * weight, palette: IMPACT });
-	burst("sparks", at, {
-		count: 4 + math.floor(6 * weight),
-		scale: 1,
-		palette: IMPACT,
-		direction: knock.Magnitude > 0 ? knock.Unit : undefined,
-	});
-	if (id === "jab4") {
-		playSfxAt("heavyHit", at);
-	} else if (id === "jab1" || id === "jab2" || id === "jab3") {
-		playSfxAt("punchHit", at);
-	} else {
-		playSfxAt("thunderHit", at, { pitch: 1.5, volume: 0.6 });
-	}
+	// The blow: a white-hot pop on the body, both fighters hold for a few frames.
+	sprite("impact", at, { size: 7, grow: 1.5, life: 0.16, rotation: math.random() * 360 });
+	burst("flash", at, { count: 3, scale: 1.2, palette: IMPACT });
+	burst("sparks", at, { count: 10, scale: 1, palette: IMPACT, direction: knock.Magnitude > 0 ? knock.Unit : undefined });
+	playSfxAt("thunderHit", at, { pitch: 1.5, volume: 0.6 });
 	freezeCaster(attacker, hitStop);
 	freezeClip(victim, hitStop);
 	if (attacker === me || victim === me.Character) {
-		shake(0.12 + 0.23 * weight, 0.1 + 0.08 * weight, at);
+		shake(0.35, 0.18, at);
 	}
 
 	if (victim !== me.Character) {

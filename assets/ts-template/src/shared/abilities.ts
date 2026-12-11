@@ -4,17 +4,13 @@
  * Times are seconds from the start of the cast; keep them on the beats of the effects and the animation.
  */
 
-/** Special attacks, each on its own key and button. */
-export type SpecialId = "thunder" | "dragon";
-/** The basic punch combo (left click, R2, the punch button): each press plays the next step. */
-export type ComboId = "jab1" | "jab2" | "jab3" | "jab4";
-export type AbilityId = SpecialId | ComboId;
+export type AbilityId = "thunder" | "dragon";
 
 /** One moment where the attack hurts: everyone inside the sphere is hit once. */
 export interface AbilityHit {
 	readonly at: number;
-	/** Around the caster (a blast), where the attack lands, or just in front of the caster (a punch). */
-	readonly center: "caster" | "aim" | "front";
+	/** Around the caster (a blast) or where the attack lands. */
+	readonly center: "caster" | "aim";
 	readonly radius: number;
 	readonly damage: number;
 	/** Studs/s pushed away from the centre, and up. Strongest in the middle. */
@@ -26,8 +22,6 @@ export interface AbilityHit {
 	readonly ragdoll: boolean;
 	/** Both fighters freeze this long on contact: the weight of the blow. */
 	readonly hitStop: number;
-	/** Breaks a guard instead of being blocked by it. */
-	readonly guardBreak?: boolean;
 }
 
 export interface Ability {
@@ -42,61 +36,9 @@ export interface Ability {
 	/** When the effects have fully ended; later than this a client skips the cast. */
 	readonly duration: number;
 	readonly hits: ReadonlyArray<AbilityHit>;
-	/** Combo step: allowed only within COMBO_WINDOW of this one. */
-	readonly follows?: AbilityId;
-	/** After this attack, `rest.id` waits `rest.seconds` (the pause after a combo's last hit). */
-	readonly rest?: { readonly id: AbilityId; readonly seconds: number };
-}
-
-/** Seconds after a combo step during which the next press continues the combo. */
-export const COMBO_WINDOW = 0.75;
-export const COMBO: ReadonlyArray<ComboId> = ["jab1", "jab2", "jab3", "jab4"];
-/** How far in front of the caster a "front" hit is centred. */
-export const FRONT_REACH = 3.4;
-
-function jab(id: ComboId, follows: ComboId | undefined, damage: number, at: number, stun: number): Ability {
-	return {
-		id,
-		cooldown: 0.3,
-		range: 6,
-		lock: 0.26,
-		facesAim: true,
-		duration: 0.55,
-		follows,
-		hits: [
-			{ at, center: "front", radius: 4.2, damage, knockback: 7, lift: 0, stun, ragdoll: false, hitStop: 0.05 },
-		],
-	};
 }
 
 export const ABILITIES: ReadonlyArray<Ability> = [
-	jab("jab1", undefined, 4, 0.11, 0.5),
-	jab("jab2", "jab1", 4, 0.11, 0.5),
-	jab("jab3", "jab2", 5, 0.13, 0.55),
-	{
-		id: "jab4",
-		cooldown: 0.3,
-		range: 6,
-		lock: 0.48,
-		facesAim: true,
-		duration: 0.85,
-		follows: "jab3",
-		rest: { id: "jab1", seconds: 0.9 },
-		hits: [
-			{
-				at: 0.2,
-				center: "front",
-				radius: 4.6,
-				damage: 9,
-				knockback: 58,
-				lift: 26,
-				stun: 1.0,
-				ragdoll: true,
-				hitStop: 0.11,
-				guardBreak: true,
-			},
-		],
-	},
 	{
 		id: "thunder",
 		cooldown: 6,

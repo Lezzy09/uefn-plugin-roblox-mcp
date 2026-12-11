@@ -10,7 +10,7 @@ interface Controls {
 	Disable(): void;
 }
 
-export type LockReason = "cast" | "stun" | "guard";
+export type LockReason = "cast" | "stun";
 
 let controls: Controls | undefined;
 const locks = new Map<LockReason, number>();

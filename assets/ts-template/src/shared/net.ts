@@ -27,11 +27,6 @@ export interface ServerEvents {
 	 * (it owns its physics) and stuns it. `knock` is the velocity in studs/s.
 	 */
 	hit: (victim: Model, attacker: Player, id: AbilityId, knock: Vector3, stun: number, ragdoll: boolean, hitStop: number, damage: number) => void;
-	/**
-	 * A hit met a guard: "blocked" (instead of `hit`; `push` is the small push back) or "broken" (followed by
-	 * the `hit` itself).
-	 */
-	guarded: (victim: Model, attacker: Player, id: AbilityId, outcome: "blocked" | "broken", push: Vector3) => void;
 }
 
 /** Client -> server, no answer. The server checks every argument: a cheater can send anything. */
@@ -39,8 +34,6 @@ export interface ClientEvents {
 	saveSettings: (settings: Settings) => void;
 	/** `startedAt`: the caster's server time at the key press; the server clamps it to the last 0.3 s. */
 	useAbility: (id: string, aim: Vector3, castId: number, startedAt: number) => void;
-	/** Guard up or down. Refused while casting or stunned; the server's "Guarding" tag is the truth. */
-	setGuard: (on: boolean) => void;
 }
 
 /** Client asks, server answers. */
@@ -86,10 +79,8 @@ export const serverNet = {
 			"abilityUsed",
 			"abilityCancelled",
 			"hit",
-			"guarded",
 			"saveSettings",
 			"useAbility",
-			"setGuard",
 		];
 		const calls: Array<keyof ClientCalls> = ["getState", "buyUpgrade"];
 		events.forEach((name) => event(name));

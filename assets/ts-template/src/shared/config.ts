@@ -45,7 +45,5 @@ export const TRAINING = {
 	dummyHealth: 300,
 	/** Seconds before a dummy that died comes back, and before a pushed dummy walks home. */
 	respawnSeconds: 4,
-	/** The last N dummies hold their guard (hit them from behind, or break it with the combo's last punch). */
-	guardingDummies: 1,
 	homeSeconds: 2.5,
 };

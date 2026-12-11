@@ -3,7 +3,6 @@ import { AbilityId, findAbility } from "shared/abilities";
 import { getStoreState } from "../store";
 import { castLocal } from "./casts";
 import { getInputType } from "../ui/hooks/useInputType";
-import { isGuarding } from "../combat/guard";
 
 const SEND_DEBOUNCE = 0.25;
 const AIM_RAY_DISTANCE = 260;
@@ -22,9 +21,6 @@ export function notifyAbilityUsed(id: AbilityId): void {
 		return;
 	}
 	cooldownEnds.set(id, os.clock() + ability.cooldown);
-	if (ability.rest !== undefined) {
-		cooldownEnds.set(ability.rest.id, math.max(getCooldownEnd(ability.rest.id), os.clock() + ability.rest.seconds));
-	}
 	emit();
 }
 
@@ -97,45 +93,42 @@ function computeAim(root: BasePart, range: number): Vector3 {
 	return root.Position.add(dir.mul(range * 0.75));
 }
 
-/** Starts the attack if it can start now; true when it did. */
-export function triggerAbility(id: AbilityId): boolean {
+export function triggerAbility(id: AbilityId): void {
 	const store = getStoreState();
 	if (!store.loaded || store.openScreen !== undefined) {
-		return false;
+		return;
 	}
 
 	const ability = findAbility(id);
-	if (ability === undefined || isGuarding()) {
-		return false;
+	if (ability === undefined) {
+		return;
 	}
 
 	const now = os.clock();
 	if (now < getCooldownEnd(id)) {
-		return false;
+		return;
 	}
 	const prevSent = lastSentAt.get(id);
 	if (prevSent !== undefined && now - prevSent < SEND_DEBOUNCE) {
-		return false;
+		return;
 	}
 
 	const character = Players.LocalPlayer.Character;
 	if (character === undefined) {
-		return false;
+		return;
 	}
 	const humanoid = character.FindFirstChildOfClass("Humanoid");
 	if (humanoid === undefined || humanoid.Health <= 0) {
-		return false;
+		return;
 	}
 	const root = character.FindFirstChild("HumanoidRootPart");
 	if (root === undefined || !root.IsA("BasePart")) {
-		return false;
+		return;
 	}
 
 	lastSentAt.set(id, now);
 	// Plays at once; the server confirms or cancels it.
 	if (castLocal(id, computeAim(root, ability.range))) {
 		notifyAbilityUsed(id);
-		return true;
 	}
-	return false;
 }

@@ -1,9 +1,7 @@
 import { Players, Workspace } from "@rbxts/services";
 import { AbilityHit, AbilityId } from "shared/abilities";
-import { GUARD } from "shared/guard";
 import { serverNet } from "shared/net";
 import { knockDown } from "shared/ragdoll";
-import { breakGuard, guardFaces, isGuarding } from "./guard";
 
 /**
  * Hits: who is inside an attack when it lands, damage, push, stun. Players' characters are pushed by their
@@ -81,55 +79,36 @@ function pushNonPlayer(character: Model, root: BasePart, knock: Vector3, hit: Ab
 	});
 }
 
-/** Hits everyone in the sphere. `push` sets one direction for all (a punch), else they fly away from the centre. */
-export function resolveHit(caster: Player, id: AbilityId, hit: AbilityHit, center: Vector3, push?: Vector3): void {
+export function resolveHit(caster: Player, id: AbilityId, hit: AbilityHit, center: Vector3): void {
 	const casterCharacter = caster.Character;
 	const facing = casterCharacter?.GetPivot().LookVector ?? new Vector3(0, 0, -1);
-	const casterPosition = casterCharacter?.GetPivot().Position ?? center;
 	const now = Workspace.GetServerTimeNow();
 
 	for (const [character, root] of victimsAround(center, hit.radius, casterCharacter)) {
 		const offset = root.Position.sub(center);
 		const flat = new Vector3(offset.X, 0, offset.Z);
-		const away = push ?? (flat.Magnitude > 0.2 ? flat.Unit : new Vector3(facing.X, 0, facing.Z).Unit);
-		const falloff = push !== undefined ? 1 : math.clamp(1 - offset.Magnitude / hit.radius, 0.35, 1);
+		const away = flat.Magnitude > 0.2 ? flat.Unit : new Vector3(facing.X, 0, facing.Z).Unit;
+		const falloff = math.clamp(1 - offset.Magnitude / hit.radius, 0.35, 1);
 		const knock = away.mul(hit.knockback * falloff).add(new Vector3(0, hit.lift * falloff, 0));
-		const victimPlayer = Players.GetPlayerFromCharacter(character);
-
-		// A guard facing the blow (from the blast's centre, or the attacker when the centre is on the victim).
-		let stun = hit.stun;
-		if (isGuarding(character) && guardFaces(root, flat.Magnitude > 1 ? center : casterPosition)) {
-			if (hit.guardBreak !== true) {
-				const nudge = away.mul(GUARD.blockedPush);
-				character.FindFirstChildOfClass("Humanoid")?.TakeDamage(hit.damage * GUARD.chip);
-				if (victimPlayer === undefined) {
-					pushNonPlayer(character, root, nudge, { ...hit, ragdoll: false, stun: 0, hitStop: GUARD.blockedHitStop });
-				}
-				serverNet.sendAll("guarded", character, caster, id, "blocked", nudge);
-				continue;
-			}
-			breakGuard(character);
-			stun = math.max(stun, GUARD.breakStun);
-			serverNet.sendAll("guarded", character, caster, id, "broken", knock);
-		}
 
 		character.FindFirstChildOfClass("Humanoid")?.TakeDamage(hit.damage);
-		stunnedUntil.set(character, now + stun);
-		task.delay(stun + 0.5, () => {
+		stunnedUntil.set(character, now + hit.stun);
+		task.delay(hit.stun + 0.5, () => {
 			const untilTime = stunnedUntil.get(character);
 			if (untilTime !== undefined && Workspace.GetServerTimeNow() >= untilTime) {
 				stunnedUntil.delete(character);
 			}
 		});
 
+		const victimPlayer = Players.GetPlayerFromCharacter(character);
 		if (victimPlayer === undefined) {
-			pushNonPlayer(character, root, knock, { ...hit, stun });
+			pushNonPlayer(character, root, knock, hit);
 		} else {
 			for (const listener of interruptListeners) {
 				listener(victimPlayer);
 			}
 		}
-		serverNet.sendAll("hit", character, caster, id, knock, stun, hit.ragdoll, hit.hitStop, hit.damage);
+		serverNet.sendAll("hit", character, caster, id, knock, hit.stun, hit.ragdoll, hit.hitStop, hit.damage);
 	}
 }
 

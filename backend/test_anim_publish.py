@@ -23,7 +23,6 @@ def test_names_and_clip_constants() -> None:
     assert ap.animation_names(SOURCE) == ["thunder", "fireDragon"]
     assert ap.clip_constant("thunder") == "THUNDER_CLIP"
     assert ap.clip_constant("fireDragon") == "FIRE_DRAGON_CLIP"
-    assert ap.clip_constant("jab1") == "JAB1_CLIP"
     with pytest.raises(ap.AnimationsFileError):
         ap.animation_names("export const ANIMATIONS = {};")
 
@@ -97,11 +96,10 @@ def test_publish_all_needs_a_template_game(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_template_animations_all_have_a_clip() -> None:
-    """Every animation the template lists has its <NAME>_CLIP exported by poses.ts (directly or re-exported)."""
+    """Every animation the template lists has its <NAME>_CLIP exported by poses.ts."""
     src = Path(__file__).resolve().parents[1] / "assets" / "ts-template" / "src"
     names = ap.animation_names((src / "shared" / "animations.ts").read_text(encoding="utf-8"))
     abilities = src / "client" / "abilities"
-    exported = (abilities / "poses.ts").read_text(encoding="utf-8") + (abilities / "comboPoses.ts").read_text(encoding="utf-8")
-    assert "jab4" in names
+    exported = (abilities / "poses.ts").read_text(encoding="utf-8")
     for name in names:
         assert f"export const {ap.clip_constant(name)}" in exported, name

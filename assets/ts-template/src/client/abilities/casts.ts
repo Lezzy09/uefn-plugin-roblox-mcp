@@ -4,7 +4,6 @@ import { landingPoint } from "shared/aim";
 import { clientNet } from "shared/net";
 import { face, isLocked, lockUntil, unlock } from "../combat/lock";
 import * as dragon from "./dragon";
-import * as jab from "./jab";
 import * as thunder from "./thunder";
 import { CastHandle } from "./types";
 
@@ -26,13 +25,7 @@ let nextCastId = 1;
 const keyOf = (caster: Player, castId: number) => `${caster.UserId}:${castId}`;
 
 function start(caster: Player, id: AbilityId, origin: CFrame, aim: Vector3, startAt: number): CastHandle {
-	if (id === "thunder") {
-		return thunder.play(caster, origin, aim, startAt);
-	}
-	if (id === "dragon") {
-		return dragon.play(caster, origin, aim, startAt);
-	}
-	return jab.play(caster, id, origin, startAt);
+	return id === "thunder" ? thunder.play(caster, origin, aim, startAt) : dragon.play(caster, origin, aim, startAt);
 }
 
 function track(caster: Player, castId: number, id: AbilityId, handle: CastHandle, duration: number): void {
@@ -55,20 +48,15 @@ export function castLocal(id: AbilityId, requestedAim: Vector3): boolean {
 	}
 	const vfx = Workspace.FindFirstChild("VFX");
 	const aim = landingPoint(root.Position, requestedAim, ability.range, vfx !== undefined ? [vfx] : []);
-	let origin = root.CFrame;
 	if (ability.facesAim) {
 		face(aim);
-		const flat = new Vector3(aim.X, root.Position.Y, aim.Z);
-		if (flat.sub(root.Position).Magnitude > 0.5) {
-			origin = CFrame.lookAt(root.Position, flat);
-		}
 	}
 	const startedAt = Workspace.GetServerTimeNow();
 	lockUntil("cast", startedAt + ability.lock);
 
 	const castId = nextCastId;
 	nextCastId += 1;
-	track(player, castId, id, start(player, id, origin, aim, 0), ability.duration);
+	track(player, castId, id, start(player, id, root.CFrame, aim, 0), ability.duration);
 	clientNet.send("useAbility", id, aim, castId, startedAt);
 	return true;
 }
