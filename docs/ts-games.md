@@ -10,6 +10,7 @@ and sent to the open place by the agent.
 | `roblox_ts_create` | Copy `assets/ts-template` to a new folder (Documents/Roblox by default), install its packages |
 | `roblox_ts_build` | Compile; errors come back with file and line. If it compiles, send it to Studio |
 | `roblox_sound_search` | Find sounds in Roblox's library that the game may use |
+| `roblox_animation_publish` | Publish an animation made in Studio as a Roblox Animation and get its id (Open Cloud key) |
 
 Agents edit the `.ts` / `.tsx` files with their own file tools. Node.js is needed on the PC.
 

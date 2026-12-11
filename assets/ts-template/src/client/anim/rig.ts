@@ -11,10 +11,14 @@ export interface ResolvedJoint {
 	readonly motor: JointDriver;
 	readonly c0Rot: CFrame;
 	readonly c0RotInv: CFrame;
+	/** Names of the parts the joint links; a KeyframeSequence nests its Poses by these names. */
+	readonly part0: string;
+	readonly part1: string;
 }
 
 export interface ResolvedRig {
 	readonly joints: ReadonlyArray<ResolvedJoint>;
+	readonly isR15: boolean;
 	readonly hasAnimator: boolean;
 	/** False while a freshly streamed character still misses some joints. */
 	readonly complete: boolean;
@@ -47,6 +51,10 @@ const R15_SPECS: ReadonlyArray<MotorSpec> = [
 	{ joint: "rightHip", part: "RightUpperLeg", motor: "RightHip" },
 	{ joint: "leftKnee", part: "LeftLowerLeg", motor: "LeftKnee" },
 	{ joint: "rightKnee", part: "RightLowerLeg", motor: "RightKnee" },
+	{ joint: "leftWrist", part: "LeftHand", motor: "LeftWrist" },
+	{ joint: "rightWrist", part: "RightHand", motor: "RightWrist" },
+	{ joint: "leftAnkle", part: "LeftFoot", motor: "LeftAnkle" },
+	{ joint: "rightAnkle", part: "RightFoot", motor: "RightAnkle" },
 ];
 
 function findMotor(character: Model, partName: string, motorName: string): JointDriver | undefined {
@@ -59,6 +67,17 @@ function findMotor(character: Model, partName: string, motorName: string): Joint
 		return motor;
 	}
 	return undefined;
+}
+
+function partName(instance: Instance | undefined): string {
+	return instance !== undefined && instance.IsA("BasePart") ? instance.Name : "";
+}
+
+function linkedParts(motor: JointDriver): [string, string] {
+	if (motor.IsA("Motor6D")) {
+		return [partName(motor.Part0), partName(motor.Part1)];
+	}
+	return [partName(motor.Attachment0?.Parent), partName(motor.Attachment1?.Parent)];
 }
 
 /** Resolves the joints (Motor6D or AnimationConstraint) and caches their live C0 rotations for either R6 or R15 characters. */
@@ -75,15 +94,18 @@ export function resolveRig(character: Model): ResolvedRig {
 		const c0Rot = motor.IsA("Motor6D")
 			? motor.C0.Rotation
 			: (motor.Attachment0 !== undefined ? motor.Attachment0.CFrame : CFrame.identity).Rotation;
+		const [part0, part1] = linkedParts(motor);
 		joints.push({
 			name: spec.joint,
 			motor,
 			c0Rot,
 			c0RotInv: c0Rot.Inverse(),
+			part0,
+			part1,
 		});
 	}
 
 	const humanoid = character.FindFirstChildOfClass("Humanoid");
 	const hasAnimator = humanoid !== undefined && humanoid.FindFirstChildOfClass("Animator") !== undefined;
-	return { joints, hasAnimator, complete: joints.size() === specs.size() };
+	return { joints, isR15, hasAnimator, complete: joints.size() === specs.size() };
 }

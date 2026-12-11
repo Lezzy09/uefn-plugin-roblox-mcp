@@ -20,6 +20,8 @@ export const crouchCharge: Pose = {
 	rightHip: { pitch: 46, roll: -14 },
 	leftKnee: { pitch: -70 },
 	rightKnee: { pitch: -70 },
+	leftWrist: { pitch: -28 },
+	rightWrist: { pitch: -28 },
 };
 
 /** Slight alternating charge tremor (frame A). */
@@ -35,6 +37,8 @@ export const crouchShakeA: Pose = {
 	rightHip: { pitch: 48, roll: -15 },
 	leftKnee: { pitch: -74 },
 	rightKnee: { pitch: -74 },
+	leftWrist: { pitch: -32 },
+	rightWrist: { pitch: -24 },
 };
 
 /** Slight alternating charge tremor (frame B). */
@@ -50,6 +54,8 @@ export const crouchShakeB: Pose = {
 	rightHip: { pitch: 48, roll: -15 },
 	leftKnee: { pitch: -74 },
 	rightKnee: { pitch: -74 },
+	leftWrist: { pitch: -24 },
+	rightWrist: { pitch: -32 },
 };
 
 /** Mid-ascent transition lifting off the ground as energy surges upward. */
@@ -80,6 +86,8 @@ export const floatSpread: Pose = {
 	rightHip: { pitch: -18, roll: -14 },
 	leftKnee: { pitch: -22 },
 	rightKnee: { pitch: -30 },
+	leftWrist: { pitch: 14, roll: 10 },
+	rightWrist: { pitch: 14, roll: -10 },
 };
 
 /** Brief aerial coil right before thrusting the right arm to the sky. */
@@ -95,6 +103,8 @@ export const floatCoil: Pose = {
 	rightHip: { pitch: -16, roll: -14 },
 	leftKnee: { pitch: -26 },
 	rightKnee: { pitch: -34 },
+	rightWrist: { pitch: -34 },
+	leftWrist: { pitch: 10 },
 };
 
 /** Right arm violently thrust straight to the sky on the exact bolt strike frame. */
@@ -110,6 +120,8 @@ export const armToSky: Pose = {
 	rightHip: { pitch: 8, roll: -14 },
 	leftKnee: { pitch: -28 },
 	rightKnee: { pitch: -20 },
+	rightWrist: { pitch: 18 },
+	leftWrist: { pitch: -16 },
 };
 
 /** Held floating sky-call as the explosion dome booms below. */
@@ -125,6 +137,8 @@ export const armToSkyHold: Pose = {
 	rightHip: { pitch: 6, roll: -14 },
 	leftKnee: { pitch: -24 },
 	rightKnee: { pitch: -18 },
+	rightWrist: { pitch: 10 },
+	leftWrist: { pitch: -12 },
 };
 
 /** Heavy drop landing into a wide power stance inside the smoking crater. */
@@ -140,6 +154,8 @@ export const slamLand: Pose = {
 	rightHip: { pitch: 44, roll: -22 },
 	leftKnee: { pitch: -68 },
 	rightKnee: { pitch: -68 },
+	leftWrist: { pitch: -20 },
+	rightWrist: { pitch: -24 },
 };
 
 /** Rebound out of deep landing compression into a steady wide battle stance. */
@@ -174,6 +190,8 @@ export const punchWindUp: Pose = {
 	rightHip: { pitch: -16, yaw: 18, roll: -16 },
 	leftKnee: { pitch: -44 },
 	rightKnee: { pitch: -34 },
+	rightWrist: { pitch: -30 },
+	leftWrist: { pitch: 12 },
 };
 
 /** Peak compressed coil right before the dragon punch explodes forward. */
@@ -189,6 +207,8 @@ export const punchWindUpDeep: Pose = {
 	rightHip: { pitch: -20, yaw: 22, roll: -18 },
 	leftKnee: { pitch: -54 },
 	rightKnee: { pitch: -42 },
+	rightWrist: { pitch: -40 },
+	leftWrist: { pitch: 16 },
 };
 
 /** Violent full-extension punch lunge on the fireball release frame. */
@@ -204,6 +224,8 @@ export const punchExtend: Pose = {
 	rightHip: { pitch: -24, yaw: -18, roll: -18 },
 	leftKnee: { pitch: -56 },
 	rightKnee: { pitch: -22 },
+	rightWrist: { pitch: 4 },
+	leftWrist: { pitch: -30 },
 };
 
 /** Solid commanding extended punch held while the fire dragon erupts and coils. */
@@ -219,6 +241,8 @@ export const punchHold: Pose = {
 	rightHip: { pitch: -20, yaw: -16, roll: -16 },
 	leftKnee: { pitch: -48 },
 	rightKnee: { pitch: -20 },
+	rightWrist: { pitch: 2 },
+	leftWrist: { pitch: -26 },
 };
 
 /** Subtle upward lift tracking the fire dragon at the top of its high S-curve. */
@@ -249,6 +273,8 @@ export const punchDrive: Pose = {
 	rightHip: { pitch: -24, yaw: -18, roll: -18 },
 	leftKnee: { pitch: -58 },
 	rightKnee: { pitch: -24 },
+	rightWrist: { pitch: -6 },
+	leftWrist: { pitch: -30 },
 };
 
 /** Shockwave brace as the dragon explodes into the fire ring downrange. */
@@ -293,6 +319,7 @@ export const recoverStance: Pose = {
 export const THUNDER_CLIP: Clip = {
 	blendIn: 0.08,
 	blendOut: 0.28,
+	markers: [{ name: "Bolt", at: 0.85 }],
 	keys: [
 		{ at: 0.0, pose: crouchCharge, ease: "out" },
 		{ at: 0.1, pose: crouchShakeA, ease: "linear" },
@@ -317,6 +344,10 @@ export const THUNDER_CLIP: Clip = {
 export const DRAGON_CLIP: Clip = {
 	blendIn: 0.08,
 	blendOut: 0.45,
+	markers: [
+		{ name: "Release", at: 0.3 },
+		{ name: "Dive", at: 1.4 },
+	],
 	keys: [
 		{ at: 0.0, pose: punchWindUp, ease: "out" },
 		{ at: 0.24, pose: punchWindUpDeep, ease: "in" },

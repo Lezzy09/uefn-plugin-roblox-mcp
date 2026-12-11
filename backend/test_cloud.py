@@ -134,3 +134,41 @@ def test_multipart_contains_json_and_file() -> None:
     assert b'name="request"' in body
     assert b"FBX" in body
     assert "multipart/form-data" in ctype
+
+
+def test_upload_rbxm_uses_rbxm_type(monkeypatch, tmp_path: Path) -> None:
+    f = tmp_path / "Thunder.rbxm"
+    f.write_bytes(b"<roblox!")
+    sent: dict = {}
+
+    def fake(req, timeout=0):
+        sent["body"] = req.data
+        return _Resp({"path": "operations/abc", "operationId": "abc", "done": False})
+
+    monkeypatch.setattr(cloud, "_api_key", lambda explicit=None: "rk_test")
+    monkeypatch.setattr(cloud.urllib.request, "urlopen", fake)
+    op = cloud.upload_asset(str(f), display_name="Thunder", asset_type="Animation", user_id="9")
+    assert op["operationId"] == "abc"
+    assert b"Content-Type: model/x-rbxm" in sent["body"]
+    assert b'"assetType": "Animation"' in sent["body"]
+
+
+def test_wait_operation_polls_until_done(monkeypatch) -> None:
+    answers = [{"done": False}, {"done": True, "response": {"assetId": "123"}}]
+    monkeypatch.setattr(cloud, "_api_key", lambda explicit=None: "rk_test")
+    monkeypatch.setattr(cloud.urllib.request, "urlopen", lambda *a, **k: _Resp(answers.pop(0)))
+    monkeypatch.setattr(cloud.time, "sleep", lambda s: None)
+    assert cloud.wait_operation({"operationId": "abc", "done": False})["assetId"] == "123"
+
+
+def test_wait_operation_reports_rejection(monkeypatch) -> None:
+    monkeypatch.setattr(cloud, "_api_key", lambda explicit=None: "rk_test")
+    monkeypatch.setattr(
+        cloud.urllib.request, "urlopen", lambda *a, **k: _Resp({"done": True, "error": {"message": "moderated"}})
+    )
+    try:
+        cloud.wait_operation({"operationId": "abc"})
+    except cloud.CloudError as exc:
+        assert "moderated" in str(exc)
+    else:
+        raise AssertionError("expected CloudError")

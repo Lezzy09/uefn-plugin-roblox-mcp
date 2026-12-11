@@ -1,5 +1,5 @@
 import { RunService, Workspace } from "@rbxts/services";
-import { play as playAnim } from "../anim";
+import { playAttackAnimation } from "../anim";
 import { playSfxAt } from "../fx/sfx";
 import {
 	aura,
@@ -162,7 +162,7 @@ function retireSegment(seg: BodySegment): void {
 export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 	const character = caster.Character;
 	if (character !== undefined) {
-		playAnim(character, DRAGON_CLIP);
+		playAttackAnimation(character, "dragon", DRAGON_CLIP);
 	}
 
 	const startGround = resolveGround(origin.Position, origin.Position.Y - 3);

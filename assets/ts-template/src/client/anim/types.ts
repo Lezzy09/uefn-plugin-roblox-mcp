@@ -10,7 +10,11 @@ export type JointName =
 	| "leftHip"
 	| "rightHip"
 	| "leftKnee"
-	| "rightKnee";
+	| "rightKnee"
+	| "leftWrist"
+	| "rightWrist"
+	| "leftAnkle"
+	| "rightAnkle";
 
 /**
  * Angles in degrees in the character's local frame:
@@ -41,6 +45,10 @@ export interface Pose {
 	readonly rightHip?: JointPose;
 	readonly leftKnee?: JointPose;
 	readonly rightKnee?: JointPose;
+	readonly leftWrist?: JointPose;
+	readonly rightWrist?: JointPose;
+	readonly leftAnkle?: JointPose;
+	readonly rightAnkle?: JointPose;
 }
 
 export type EaseName = "linear" | "in" | "out" | "inOut" | "back" | "snap";
@@ -49,6 +57,14 @@ export interface KeyFrame {
 	readonly at: number;
 	readonly pose: Pose;
 	readonly ease?: EaseName;
+	/** Replaces joints of `pose` on R6, which has no elbows, wrists, knees or ankles to bend. */
+	readonly r6?: Pose;
+}
+
+/** A named instant of the clip; exported as a KeyframeMarker so effects can follow the published animation. */
+export interface ClipMarker {
+	readonly name: string;
+	readonly at: number;
 }
 
 export interface Clip {
@@ -56,6 +72,9 @@ export interface Clip {
 	readonly blendIn: number;
 	readonly blendOut: number;
 	readonly hold?: number;
+	readonly markers?: ReadonlyArray<ClipMarker>;
+	/** Scales how far the head and hands trail the body (overlapping action). 1 by default, 0 turns it off. */
+	readonly overlap?: number;
 }
 
 export interface ClipHandle {
@@ -75,4 +94,8 @@ export const ALL_JOINTS: ReadonlyArray<JointName> = [
 	"rightHip",
 	"leftKnee",
 	"rightKnee",
+	"leftWrist",
+	"rightWrist",
+	"leftAnkle",
+	"rightAnkle",
 ];

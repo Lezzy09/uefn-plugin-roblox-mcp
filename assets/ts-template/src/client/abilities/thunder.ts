@@ -1,4 +1,4 @@
-import { play as playAnim } from "../anim";
+import { playAttackAnimation } from "../anim";
 import { playSfxAt } from "../fx/sfx";
 import {
 	arcs,
@@ -42,7 +42,7 @@ function ringPoint(center: Vector3, radius: number, angle: number, yOffset: numb
 export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 	const character = caster.Character;
 	if (character !== undefined) {
-		playAnim(character, THUNDER_CLIP);
+		playAttackAnimation(character, "thunder", THUNDER_CLIP);
 	}
 
 	const hitPos = resolveGround(aim, origin.Position.Y - 3);

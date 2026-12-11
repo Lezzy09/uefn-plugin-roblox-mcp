@@ -31,6 +31,7 @@ Optional: Settings → Roblox → Open Cloud API key (publish, assets, DataStore
 | `roblox_studio_playtest` | Start / stop a playtest; server and client are then reachable too |
 | `roblox_ts_create` / `_build` | A game in TypeScript: create from our template, compile, send to Studio (needs Node.js) |
 | `roblox_sound_search` | Sounds from Roblox's library that a game may use |
+| `roblox_animation_publish` | Publish an animation from the open place and get its id (needs the Open Cloud key) |
 | `roblox_status` | Official MCP ready-state |
 | `roblox_list_tools` | Live Studio tools + schemas |
 | `roblox_call` | One Studio tool (`studio_id` injected when unique) |

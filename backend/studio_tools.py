@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
+import tempfile
 import threading
 import time
+from pathlib import Path
 from typing import Any, Callable
 
-from . import studio_history, studio_install, ts_games
+from . import cloud, studio_history, studio_install, ts_games
 from .constants import INTENT
 from .studio_hub import HubError, StudioHub
 
@@ -202,6 +205,50 @@ def _answer(fn: Callable[[], Any]) -> str:
     return json.dumps({"ok": True, **body}, ensure_ascii=False, default=str)
 
 
+# Serialize in Studio itself: Roblox only accepts animation .rbxm files that Studio wrote.
+_SERIALIZE = """
+local names = game:GetService("HttpService"):JSONDecode(%s)
+local inst = game
+for _, n in names do
+	local child = inst:FindFirstChild(n)
+	if child == nil then error("not found: " .. inst:GetFullName() .. "." .. n) end
+	inst = child
+end
+if not (inst:IsA("KeyframeSequence") or inst:IsA("CurveAnimation")) then
+	error(inst:GetFullName() .. " is a " .. inst.ClassName .. ", not a KeyframeSequence or CurveAnimation")
+end
+local raw = game:GetService("SerializationService"):SerializeInstancesAsync({ inst })
+return buffer.tostring(game:GetService("EncodingService"):Base64Encode(raw))
+"""
+
+
+def serialize_code(path: Any) -> str:
+    names: list[str] = []
+    for part in parse_path(path):
+        if isinstance(part, dict):
+            if part.get("index", 1) != 1:
+                raise HubError("give the animation a unique name instead of an index")
+            part = part["name"]
+        names.append(str(part))
+    if not names:
+        raise HubError("path to the animation is required, e.g. ReplicatedStorage.Anims.Thunder")
+    return _SERIALIZE % json.dumps(json.dumps(names))
+
+
+def publish_animation(encoded: str, name: str, group_id: str = "") -> dict[str, Any]:
+    """Upload a Studio-serialized animation and wait for its asset id."""
+    data = base64.b64decode(encoded)
+    with tempfile.TemporaryDirectory() as tmp:
+        file = Path(tmp) / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', name) or 'animation'}.rbxm"
+        file.write_bytes(data)
+        op = cloud.upload_asset(str(file), display_name=name, asset_type="Animation", group_id=group_id)
+    response = cloud.wait_operation(op)
+    asset_id = str(response.get("assetId", ""))
+    if not asset_id:
+        raise cloud.CloudError("Roblox returned no asset id", detail=response)
+    return {"asset_id": asset_id, "content": f"rbxassetid://{asset_id}", "bytes": len(data)}
+
+
 def register_tools(api: Any) -> None:
     def tool(name: str) -> Any:
         return api.tool(name=name, intent=INTENT, listener=False)
@@ -365,6 +412,23 @@ def register_tools(api: Any) -> None:
             return ask("console", params, context, session)
 
         return _answer(go)
+
+    @tool("roblox_animation_publish")
+    def roblox_animation_publish(path: Any, name: str, group_id: str = "", session: str = "") -> str:
+        """Publish a KeyframeSequence or CurveAnimation from the open place as a Roblox Animation; returns its id. Needs the Open Cloud key (Ducky > Settings > Roblox) with asset read+write. The game owner (you, or group_id) must own the animation for it to play."""
+
+        def go() -> Any:
+            reply = ask("run", {"code": serialize_code(path), "timeout": 60}, "edit", session, 70.0)
+            returned = reply.get("returned") if isinstance(reply, dict) else None
+            encoded = returned[0] if isinstance(returned, list) and returned else ""
+            if not isinstance(encoded, str) or encoded == "":
+                raise HubError(f"Studio did not return the animation: {reply}")
+            return publish_animation(encoded, name, group_id)
+
+        try:
+            return _answer(go)
+        except cloud.CloudError as exc:
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
 
     @tool("roblox_ts_create")
     def roblox_ts_create(name: str, folder: str = "") -> str:

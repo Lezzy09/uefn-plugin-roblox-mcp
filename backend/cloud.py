@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -296,6 +297,8 @@ def upload_asset(
         ".jpeg": "image/jpeg",
         ".mp3": "audio/mpeg",
         ".ogg": "audio/ogg",
+        ".rbxm": "model/x-rbxm",
+        ".rbxmx": "model/x-rbxm",
     }.get(path.suffix.lower(), "application/octet-stream")
     body, ctype = _multipart(
         {"request": json.dumps(request)},
@@ -315,6 +318,33 @@ def upload_asset(
         data["ok"] = True
         return data
     return {"ok": True, "data": data}
+
+
+def wait_operation(operation: dict[str, Any], timeout: float = 90.0) -> dict[str, Any]:
+    """Poll an Assets API operation until Roblox has processed the upload; returns its response (assetId...)."""
+    if operation.get("done") and isinstance(operation.get("response"), dict):
+        return operation["response"]
+    op_id = str(operation.get("operationId") or str(operation.get("path", "")).rsplit("/", 1)[-1])
+    if not op_id:
+        raise CloudError("upload returned no operation id", detail=operation)
+    key = _api_key()
+    url = f"{CLOUD_BASE}/assets/v1/operations/{urllib.parse.quote(op_id)}"
+    deadline = time.monotonic() + timeout
+    delay = 1.0
+    while True:
+        status, raw, _h = _request("GET", url, key=key)
+        data = _json_body(status, raw)
+        if isinstance(data, dict) and data.get("done"):
+            if isinstance(data.get("error"), dict):
+                raise CloudError(f"upload rejected: {data['error'].get('message', data['error'])}", detail=data)
+            response = data.get("response")
+            if isinstance(response, dict):
+                return response
+            raise CloudError("upload finished without a response", detail=data)
+        if time.monotonic() + delay > deadline:
+            raise CloudError(f"upload still processing after {int(timeout)} s (operation {op_id})", detail=data)
+        time.sleep(delay)
+        delay = min(delay * 1.5, 5.0)
 
 
 def _multipart(

@@ -198,3 +198,48 @@ def test_setup_installs_only_on_request(kit, monkeypatch) -> None:
     assert done == []
     assert run("setup")["ok"] and run("setup", action="uninstall")["ok"] and done == ["i", "u"]
     assert run("setup", action="boom")["ok"] is False
+
+
+def test_serialize_code_embeds_the_path_as_json() -> None:
+    code = st.serialize_code("ReplicatedStorage.Anims.Thunder")
+    assert '\'["ReplicatedStorage", "Anims", "Thunder"]\'' in code or '"[\\"ReplicatedStorage\\"' in code
+    assert "SerializeInstancesAsync" in code
+    with pytest.raises(HubError):
+        st.serialize_code("")
+
+
+def test_animation_publish_uploads_what_studio_serialized(monkeypatch, tmp_path) -> None:
+    import base64
+
+    hub, api = FakeHub(), FakeApi()
+    monkeypatch.setattr(st, "hub", lambda: hub)
+    monkeypatch.setattr(st.studio_history, "_root", lambda: tmp_path / "history")
+    raw = b"<roblox!\x89\xff binary"
+    hub.call = lambda method, params=None, **kw: {"returned": [base64.b64encode(raw).decode()]}  # type: ignore[method-assign]
+    seen: dict = {}
+
+    def upload(path, **kw):  # type: ignore[no-untyped-def]
+        seen["bytes"] = open(path, "rb").read()
+        seen.update(kw)
+        return {"operationId": "op1"}
+
+    monkeypatch.setattr(st.cloud, "upload_asset", upload)
+    monkeypatch.setattr(st.cloud, "wait_operation", lambda op: {"assetId": "4242"})
+    st.register_tools(api)
+    out = json.loads(api.tools["roblox_animation_publish"]("ReplicatedStorage.Thunder", "Thunder R15"))
+    assert out["ok"] and out["asset_id"] == "4242" and out["content"] == "rbxassetid://4242"
+    assert seen["bytes"] == raw and seen["asset_type"] == "Animation"
+
+
+def test_animation_publish_reports_cloud_errors(monkeypatch, tmp_path) -> None:
+    hub, api = FakeHub(), FakeApi()
+    monkeypatch.setattr(st, "hub", lambda: hub)
+    hub.call = lambda method, params=None, **kw: {"returned": ["PHJvYmxveCE="]}  # type: ignore[method-assign]
+
+    def upload(path, **kw):  # type: ignore[no-untyped-def]
+        raise st.cloud.CloudError("Open Cloud API key is required")
+
+    monkeypatch.setattr(st.cloud, "upload_asset", upload)
+    st.register_tools(api)
+    out = json.loads(api.tools["roblox_animation_publish"]("ReplicatedStorage.Thunder", "Thunder"))
+    assert out["ok"] is False and "key" in out["error"]
