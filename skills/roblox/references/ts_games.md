@@ -36,14 +36,32 @@ tag (`CoinSpawn` marks where coins appear).
 | Restyle everything | `client/ui/theme.ts` |
 | Add a window | `client/ui/screens/`, from `Window`, `Button` and the other components |
 | Add a sound | `roblox_sound_search`, then one row in `client/fx/sfx.ts` |
-| Add an attack or spell | `shared/abilities.ts` (id, cooldown, range), then `client/abilities/<id>.ts` with `play(caster, origin, aim)`, wired in `client/abilities/main.ts` |
-| Animate a character (attack pose, emote) | `client/abilities/poses.ts`: a `Clip`, played with `playAttackAnimation`; publish it with `roblox_animation_publish` (see Effects) |
+| Add an attack or spell | `shared/abilities.ts` (id, cooldown, lock, hits), then `client/abilities/<id>.ts` with `play(caster, origin, aim, startAt)` returning a `CastHandle`, wired in `client/abilities/casts.ts` (see Combat) |
+| Change damage, knockback, stun | the `hits` of the attack in `shared/abilities.ts` |
+| Animate a character (attack pose, emote) | `client/abilities/poses.ts`: a `Clip`, played with `playAttackAnimation`; publish them all with `roblox_ts_publish_animations` (see Effects) |
 | Make an effect | Only from `client/vfx` (see below) |
+
+## Combat
+
+The attacker's own client starts the attack at once (no wait for the server), the others join in sync:
+- `casts.castLocal` checks the lock, turns the body to the aim (`facesAim`), locks movement for `lock` seconds,
+  plays it, then sends `useAbility(id, aim, castId, startedAt)`; `startedAt` is `Workspace.GetServerTimeNow()`.
+- The server (`server/abilities.ts`) trusts `startedAt` only within the last 0.3 s, checks cooldown, lock, stun and
+  range, then sends `abilityUsed` to everyone. The others play it from `serverNow - startedAt`, so all screens
+  show the same instant. A refused cast sends `abilityCancelled(..., "refused")`: the attacker stops it and gets
+  the cooldown back. A stunned attacker is `"interrupted"`.
+- Hits are only decided by the server (`server/combat.ts`), at `startedAt + hit.at`: damage with falloff,
+  knockback, stun, knock-down, hit-stop. Each victim's own client moves its character (it owns its physics);
+  the server moves the training dummies. Every client draws the impact (`client/combat/hits.ts`).
+- Movement locks (`client/combat/lock.ts`) disable the controls and auto-rotate, never `WalkSpeed`, and are named
+  by reason ("cast", "stun") so one never frees the other.
+- Training dummies (`server/dummies.ts`, `TRAINING` in `shared/config.ts`) stand in front of the spawn: test every
+  hit there. Set `dummies` to 0 for a real game.
 
 ## Effects (VFX)
 
-`client/vfx` is the only way to draw effects. Every client draws them, after the server sends `abilityUsed`;
-the server only checks the cooldown, the range and that the player is alive.
+`client/vfx` is the only way to draw effects. Every client draws them: the attacker at once, the others after the
+server sends `abilityUsed`.
 
 - Timing: `timeline([[0, charge], [0.5, hit]])`. Anticipation, a short pause, a violent hit, a long fade.
 - Particles: `burst(kind, at)` (fire, sparks, embers, smoke, flash, dust, electric), `aura(kind, part)`.
@@ -57,15 +75,18 @@ the server only checks the cooldown, the range and that the player is alive.
   and can be edited in Studio's Animation Editor). Write the motion as a `Clip` in `client/abilities/poses.ts`
   (`{ at, pose, ease }` keys, `pitch`/`yaw`/`roll` in degrees per joint, `root.pos` to lift the body, `r6` to
   replace joints on R6, `markers` for the hit instants). Then:
-  1. In Studio, build the rigs' sequences: `require(game.StarterPlayer.StarterPlayerScripts.TS.anim.export)`
-     `.toKeyframeSequence(clip, rig)` for an R6 and an R15 rig (`Players:CreateHumanoidModelFromDescription`),
-     parented under ReplicatedStorage.
-  2. `roblox_animation_publish` on each one (Open Cloud key with asset read+write). The game owner must own
-     it: publish to the group when the game belongs to a group.
-  3. Put the ids in `shared/animations.ts`. `playAttackAnimation(character, name, clip)` plays them; with no
-     id it animates the clip in code, so the game works before anything is published.
+  1. Add the animation to `shared/animations.ts` (`name: { r6: "", r15: "" },`) with a `<NAME>_CLIP` in poses.ts.
+  2. `roblox_ts_build`, then `roblox_ts_publish_animations(project)` (Open Cloud key with asset read+write):
+     Studio exports every clip for R6 and R15, they are published, and their ids are written into
+     `shared/animations.ts`. They go to the group that owns the game, else to the key's account: Roblox plays an
+     animation only in games of its owner. Each person publishes their own; never copy someone else's ids.
+  3. `roblox_ts_build` again. `playAttackAnimation(character, name, clip)` plays them; with no id, or an id
+     Roblox refuses (another owner), it animates the clip in code, so the game always works.
+  For one KeyframeSequence already in the place, `roblox_animation_publish(path, name)`.
   Feet stay flat on the ground and R6 folds missing elbows and knees by itself. Check on R6 and R15 dummies.
 - Screen: `shake`, `fovPunch`, `screenTint`, `speedLines`, `lightPulse`. They do nothing when motion is reduced.
+  Give them the effect's position (`screenSource(caster, at)`): full on the attacker's screen, fading with
+  distance on the others, so a fight across the map does not flash everyone.
 - Colours: a palette from light to dark, `["#FFF6D0", "#FF9A1F", "#D63A12"]`. The hit point is white-hot,
   the rim is the darkest colour.
 - Budget: `BUDGET` caps parts, emitters and beams. Over it, the oldest effect that frees the missing kind stops.
@@ -89,7 +110,9 @@ the server only checks the cooldown, the range and that the player is alive.
 - `.size()` instead of `.length`; arrays cannot hold `undefined`.
 - `0` and `""` are falsy as in JavaScript; compare explicitly.
 - `a.add(b)`, `a.sub(b)`, `a.mul(b)` for Vector3, UDim2 and CFrame. Operators do not work.
-- `next` and `end`-like Luau names are refused as variable names; pick another word.
+- `next`, `end`, `local` and other Luau keywords are refused as variable names; pick another word.
+- An interface member written `stop(): void` must be assigned with method syntax (`stop() {}`). To assign arrow
+  functions, declare it `readonly stop: () => void`.
 - No `any`. Use `unknown` and `typeIs`.
 - Scripts are `name.server.ts` and `name.client.tsx`. Everything else is a module. No file named `init`.
 - A new package must be an `@rbxts/` one: `npm install --ignore-scripts @rbxts/<name>`.

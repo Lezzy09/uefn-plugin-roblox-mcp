@@ -12,7 +12,10 @@ interface ActiveTrack {
 	baked: BakedClip;
 	readonly clip: Clip;
 	readonly totalDuration: number;
-	readonly startTime: number;
+	startTime: number;
+	/** Hit-stop: the pose holds at frozenAt until freezeUntil. */
+	freezeUntil: number;
+	frozenAt: number;
 	readonly connections: Array<RBXScriptConnection>;
 	playing: boolean;
 	stopping: boolean;
@@ -73,7 +76,7 @@ function applyTrack(track: ActiveTrack, now: number): boolean {
 	if (track.character.Parent === undefined) {
 		return false;
 	}
-	const elapsed = now - track.startTime;
+	const elapsed = now < track.freezeUntil ? track.frozenAt : now - track.startTime;
 	if (!track.stopping && elapsed >= track.totalDuration) {
 		return false;
 	}
@@ -137,7 +140,8 @@ const DEAD_HANDLE: ClipHandle = {
  * Plays a procedural pose clip on an R6 or R15 character, blended over the Animator in RunService.Stepped.
  * Starting a clip on a character stops any previous clip on that character.
  */
-export function play(character: Model, clip: Clip): ClipHandle {
+/** `startAt` starts that many seconds into the clip, to join a cast seen late. */
+export function play(character: Model, clip: Clip, startAt = 0): ClipHandle {
 	if (character.Parent === undefined || clip.keys.size() === 0) {
 		return DEAD_HANDLE;
 	}
@@ -162,7 +166,9 @@ export function play(character: Model, clip: Clip): ClipHandle {
 		baked,
 		clip,
 		totalDuration: baked.fadeStart + baked.blendOut,
-		startTime: os.clock(),
+		startTime: os.clock() - math.max(0, startAt),
+		freezeUntil: 0,
+		frozenAt: 0,
 		connections: [],
 		playing: true,
 		stopping: false,
@@ -204,4 +210,21 @@ export function play(character: Model, clip: Clip): ClipHandle {
 			return track.playing;
 		},
 	};
+}
+
+/** Hit-stop: holds the character's current code pose for `seconds`, then the clip carries on from there. */
+export function freezeClip(character: Model, seconds: number): void {
+	const track = activeTracks.get(character);
+	if (track === undefined || seconds <= 0) {
+		return;
+	}
+	const now = os.clock();
+	if (now < track.freezeUntil) {
+		track.startTime += seconds;
+		track.freezeUntil += seconds;
+		return;
+	}
+	track.frozenAt = now - track.startTime;
+	track.freezeUntil = now + seconds;
+	track.startTime += seconds;
 }

@@ -1,4 +1,5 @@
 import { playAttackAnimation } from "../anim";
+import { CastHandle } from "./types";
 import { playSfxAt } from "../fx/sfx";
 import {
 	arcs,
@@ -21,7 +22,7 @@ import {
 	timeline,
 } from "../vfx";
 import { THUNDER_CLIP } from "./poses";
-import { getCasterRig, isLivePart, resolveGround } from "./rig";
+import { getCasterRig, isLivePart, resolveGround, screenSource } from "./rig";
 
 const THUNDER_CORE: Palette = ["#FFFFFF", "#FFF4B8", "#FFB830", "#E85D1A"];
 const THUNDER_HOT: Palette = ["#FFFFFF", "#FFF7C2", "#FFD257"];
@@ -39,11 +40,10 @@ function ringPoint(center: Vector3, radius: number, angle: number, yOffset: numb
 	return grounded.add(new Vector3(0, yOffset, 0));
 }
 
-export function play(caster: Player, origin: CFrame, aim: Vector3): void {
+/** `startAt`: seconds already elapsed when this client learns of the cast (0 for the caster's own). */
+export function play(caster: Player, origin: CFrame, aim: Vector3, startAt = 0): CastHandle {
 	const character = caster.Character;
-	if (character !== undefined) {
-		playAttackAnimation(character, "thunder", THUNDER_CLIP);
-	}
+	const anim = character !== undefined ? playAttackAnimation(character, "thunder", THUNDER_CLIP, startAt) : undefined;
 
 	const hitPos = resolveGround(aim, origin.Position.Y - 3);
 	const skyPos = hitPos.add(new Vector3(0, 60, 0));
@@ -73,7 +73,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 		activeAuras.clear();
 	};
 
-	timeline([
+	const steps = timeline([
 		// 0.00s: Anticipation — foot sparks, low bolts, fire sprites on arms, electric sprites on body.
 		[
 			0,
@@ -181,8 +181,8 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 			0.5,
 			() => {
 				const bodyPos = currentBodyPos();
-				screenTint("darken", 0.36, THUNDER_DARK);
-				fovPunch(-6, 0.34);
+				screenTint("darken", 0.36, THUNDER_DARK, screenSource(caster, bodyPos));
+				fovPunch(-6, 0.34, screenSource(caster, bodyPos));
 				shake(0.22, 0.3, bodyPos);
 
 				burst("flash", skyPos, { count: 4, scale: 2.2, palette: THUNDER_HOT });
@@ -234,10 +234,10 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 					brightness: 3.5,
 				});
 
-				screenTint("flash", 0.18, THUNDER_HOT);
+				screenTint("flash", 0.18, THUNDER_HOT, screenSource(caster, hitPos));
 				shake(0.95, 0.65, hitPos);
-				fovPunch(12, 0.38);
-				speedLines(0.32);
+				fovPunch(12, 0.38, screenSource(caster, hitPos));
+				speedLines(0.32, screenSource(caster, hitPos));
 				lightPulse(hitPos.add(new Vector3(0, 4, 0)), 65, 0.7, THUNDER_CORE);
 
 				dome(hitPos, 23, { duration: 1.05, palette: THUNDER_DOME });
@@ -377,5 +377,14 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				});
 			},
 		],
-	]);
+	], startAt);
+
+	return {
+		cancel: () => {
+			steps.cancel();
+			stopAllAuras();
+			anim?.stop(0.2);
+		},
+		freeze: (seconds) => anim?.freeze(seconds),
+	};
 }

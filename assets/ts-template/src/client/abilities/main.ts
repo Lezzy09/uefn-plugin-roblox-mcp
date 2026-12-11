@@ -2,23 +2,13 @@ import { Players } from "@rbxts/services";
 import { AbilityId } from "shared/abilities";
 import { clientNet } from "shared/net";
 import { preloadAttackAnimations } from "../anim";
+import { startHits } from "../combat/hits";
 import { preloadTextures } from "../vfx";
-import * as dragon from "./dragon";
-import { notifyAbilityUsed, startInput } from "./input";
-import * as thunder from "./thunder";
+import { clearCooldown } from "./actions";
+import { onAbilityCancelled, onAbilityUsed } from "./casts";
+import { startInput } from "./input";
 
 let started = false;
-
-function handleAbilityUsed(caster: Player, id: AbilityId, origin: CFrame, aim: Vector3): void {
-	if (caster === Players.LocalPlayer) {
-		notifyAbilityUsed(id);
-	}
-	if (id === "thunder") {
-		thunder.play(caster, origin, aim);
-	} else if (id === "dragon") {
-		dragon.play(caster, origin, aim);
-	}
-}
 
 export function start(): void {
 	if (started) {
@@ -29,5 +19,13 @@ export function start(): void {
 	preloadTextures();
 	preloadAttackAnimations();
 	startInput();
-	clientNet.on("abilityUsed", handleAbilityUsed);
+	startHits();
+	clientNet.on("abilityUsed", onAbilityUsed);
+	clientNet.on("abilityCancelled", (caster, castId, reason) => {
+		const own: AbilityId | undefined = onAbilityCancelled(caster, castId);
+		// Refused by the server: the attack never happened, so its cooldown does not run.
+		if (own !== undefined && reason === "refused" && caster === Players.LocalPlayer) {
+			clearCooldown(own);
+		}
+	});
 }

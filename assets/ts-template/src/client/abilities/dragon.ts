@@ -1,5 +1,6 @@
 import { RunService, Workspace } from "@rbxts/services";
 import { playAttackAnimation } from "../anim";
+import { CastHandle } from "./types";
 import { playSfxAt } from "../fx/sfx";
 import {
 	aura,
@@ -24,7 +25,7 @@ import {
 	timeline,
 } from "../vfx";
 import { DRAGON_CLIP } from "./poses";
-import { getCasterRig, isLivePart, resolveGround } from "./rig";
+import { getCasterRig, isLivePart, resolveGround, screenSource } from "./rig";
 
 const DRAGON_CORE: Palette = ["#FFFFFF", "#FFF29C", "#FF9A1F"];
 const DRAGON_BODY: Palette = ["#FFF08A", "#FF7B14", "#C8240E"];
@@ -159,11 +160,10 @@ function retireSegment(seg: BodySegment): void {
 	}
 }
 
-export function play(caster: Player, origin: CFrame, aim: Vector3): void {
+/** `startAt`: seconds already elapsed when this client learns of the cast (0 for the caster's own). */
+export function play(caster: Player, origin: CFrame, aim: Vector3, startAt = 0): CastHandle {
 	const character = caster.Character;
-	if (character !== undefined) {
-		playAttackAnimation(character, "dragon", DRAGON_CLIP);
-	}
+	const anim = character !== undefined ? playAttackAnimation(character, "dragon", DRAGON_CLIP, startAt) : undefined;
 
 	const startGround = resolveGround(origin.Position, origin.Position.Y - 3);
 	const impactPos = resolveGround(aim, startGround.Y);
@@ -382,7 +382,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 		return origin.Position.add(fwd.mul(2)).add(new Vector3(0, 1.2, 0));
 	};
 
-	timeline([
+	const steps = timeline([
 		// 0.00s: Punch wind-up — white-hot impact flash on fist and fiery arm aura.
 		[
 			0,
@@ -472,7 +472,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 			1.15,
 			() => {
 				playSfxAt("fireWhoosh", apexPos, { pitch: 1.05, volume: 0.95 });
-				screenTint("darken", 0.32, DRAGON_DARK);
+				screenTint("darken", 0.32, DRAGON_DARK, screenSource(caster, origin.Position));
 				burst("embers", apexPos, { count: 16, scale: 1.6, palette: DRAGON_BODY });
 			},
 		],
@@ -481,8 +481,8 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 		[
 			1.4,
 			() => {
-				speedLines(0.45);
-				fovPunch(-10, 0.35);
+				speedLines(0.45, screenSource(caster, origin.Position));
+				fovPunch(-10, 0.35, screenSource(caster, origin.Position));
 				playSfxAt("fireWhoosh", divePos, { pitch: 1.25, volume: 1.0 });
 				burst("flash", divePos, { count: 5, scale: 2.4, palette: DRAGON_CORE });
 				lightPulse(divePos, 36, 0.35, DRAGON_CORE);
@@ -496,10 +496,10 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				playSfxAt("explosion", impactPos, { volume: 1.0, pitch: 0.88 });
 				playSfxAt("fireWhoosh", impactPos, { volume: 0.9, pitch: 0.7 });
 
-				screenTint("flash", 0.2, DRAGON_CORE);
+				screenTint("flash", 0.2, DRAGON_CORE, screenSource(caster, impactPos));
 				shake(1.0, 0.75, impactPos);
-				fovPunch(14, 0.42);
-				speedLines(0.35);
+				fovPunch(14, 0.42, screenSource(caster, impactPos));
+				speedLines(0.35, screenSource(caster, impactPos));
 				lightPulse(impactPos.add(new Vector3(0, 5, 0)), 75, 0.9, DRAGON_CORE);
 
 				dome(impactPos, 24, { duration: 1.0, palette: DRAGON_BODY });
@@ -590,5 +590,18 @@ export function play(caster: Player, origin: CFrame, aim: Vector3): void {
 				stopFlight();
 			},
 		],
-	]);
+	], startAt);
+
+	return {
+		cancel: () => {
+			steps.cancel();
+			if (fistAura !== undefined) {
+				fistAura.stop();
+				fistAura = undefined;
+			}
+			stopFlight();
+			anim?.stop(0.2);
+		},
+		freeze: (seconds) => anim?.freeze(seconds),
+	};
 }

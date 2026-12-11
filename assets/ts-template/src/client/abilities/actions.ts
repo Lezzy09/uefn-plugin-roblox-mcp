@@ -1,7 +1,7 @@
 import { Players, UserInputService, Workspace } from "@rbxts/services";
 import { AbilityId, findAbility } from "shared/abilities";
-import { clientNet } from "shared/net";
 import { getStoreState } from "../store";
+import { castLocal } from "./casts";
 import { getInputType } from "../ui/hooks/useInputType";
 
 const SEND_DEBOUNCE = 0.25;
@@ -21,6 +21,13 @@ export function notifyAbilityUsed(id: AbilityId): void {
 		return;
 	}
 	cooldownEnds.set(id, os.clock() + ability.cooldown);
+	emit();
+}
+
+/** The server refused the cast: the button is ready again. */
+export function clearCooldown(id: AbilityId): void {
+	cooldownEnds.delete(id);
+	lastSentAt.delete(id);
 	emit();
 }
 
@@ -120,6 +127,8 @@ export function triggerAbility(id: AbilityId): void {
 	}
 
 	lastSentAt.set(id, now);
-	const aim = computeAim(root, ability.range);
-	clientNet.send("useAbility", id, aim);
+	// Plays at once; the server confirms or cancels it.
+	if (castLocal(id, computeAim(root, ability.range))) {
+		notifyAbilityUsed(id);
+	}
 }

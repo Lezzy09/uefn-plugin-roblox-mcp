@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import cloud, studio_history, studio_install, ts_games
+from . import anim_publish, cloud, studio_history, studio_install, ts_games
 from .constants import INTENT
 from .studio_hub import HubError, StudioHub
 
@@ -218,7 +218,7 @@ if not (inst:IsA("KeyframeSequence") or inst:IsA("CurveAnimation")) then
 	error(inst:GetFullName() .. " is a " .. inst.ClassName .. ", not a KeyframeSequence or CurveAnimation")
 end
 local raw = game:GetService("SerializationService"):SerializeInstancesAsync({ inst })
-return buffer.tostring(game:GetService("EncodingService"):Base64Encode(raw))
+return buffer.tostring(game:GetService("EncodingService"):Base64Encode(raw)), game.CreatorType.Name, tostring(game.CreatorId)
 """
 
 
@@ -233,6 +233,23 @@ def serialize_code(path: Any) -> str:
     if not names:
         raise HubError("path to the animation is required, e.g. ReplicatedStorage.Anims.Thunder")
     return _SERIALIZE % json.dumps(json.dumps(names))
+
+
+def owner_group(creator_type: Any, creator_id: Any) -> str:
+    """The group that owns the open game, if any: its animations must belong to that group to play."""
+    if creator_type == "Group" and str(creator_id) not in ("", "0"):
+        return str(creator_id)
+    return ""
+
+
+def serialize_in_studio(ask: Callable[..., Any], path: Any, session: str) -> tuple[str, str]:
+    """Studio serializes the animation; returns it (base64) and the owning group of the open game, if any."""
+    reply = ask("run", {"code": serialize_code(path), "timeout": 60}, "edit", session, 70.0)
+    returned = reply.get("returned") if isinstance(reply, dict) else None
+    if not isinstance(returned, list) or not returned or not isinstance(returned[0], str) or returned[0] == "":
+        raise HubError(f"Studio did not return the animation: {reply}")
+    group = owner_group(returned[1], returned[2]) if len(returned) >= 3 else ""
+    return returned[0], group
 
 
 def publish_animation(encoded: str, name: str, group_id: str = "") -> dict[str, Any]:
@@ -415,19 +432,55 @@ def register_tools(api: Any) -> None:
 
     @tool("roblox_animation_publish")
     def roblox_animation_publish(path: Any, name: str, group_id: str = "", session: str = "") -> str:
-        """Publish a KeyframeSequence or CurveAnimation from the open place as a Roblox Animation; returns its id. Needs the Open Cloud key (Ducky > Settings > Roblox) with asset read+write. The game owner (you, or group_id) must own the animation for it to play."""
+        """Publish a KeyframeSequence or CurveAnimation from the open place as a Roblox Animation; returns its id. Needs the Open Cloud key (Ducky > Settings > Roblox) with asset read+write. Roblox plays an animation only in games of its owner: it goes to the group that owns the open game, else to the key's account; group_id forces a group."""
 
         def go() -> Any:
-            reply = ask("run", {"code": serialize_code(path), "timeout": 60}, "edit", session, 70.0)
-            returned = reply.get("returned") if isinstance(reply, dict) else None
-            encoded = returned[0] if isinstance(returned, list) and returned else ""
-            if not isinstance(encoded, str) or encoded == "":
-                raise HubError(f"Studio did not return the animation: {reply}")
-            return publish_animation(encoded, name, group_id)
+            encoded, owner = serialize_in_studio(ask, path, session)
+            return publish_animation(encoded, name, group_id or owner)
 
         try:
             return _answer(go)
         except cloud.CloudError as exc:
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+    @tool("roblox_ts_publish_animations")
+    def roblox_ts_publish_animations(project: str, group_id: str = "", session: str = "") -> str:
+        """Publish every attack animation of a TypeScript game as real Roblox Animations (R6 and R15) and write their ids into its shared/animations.ts. The game must be compiled and sent first (roblox_ts_build); rebuild after. Needs the Open Cloud key with asset read+write; they go to the group that owns the open game, else to the key's account."""
+
+        def go() -> Any:
+            file = Path(project) / anim_publish.ANIMATIONS_FILE
+            if not file.is_file():
+                raise HubError(f"{file} not found: is {project} a game made with roblox_ts_create?")
+            source = file.read_text(encoding="utf-8")
+            names = anim_publish.animation_names(source)
+            reply = ask("run", {"code": anim_publish.export_code(names), "timeout": 120}, "edit", session, 130.0)
+            returned = reply.get("returned") if isinstance(reply, dict) else None
+            if not isinstance(returned, list) or not returned or not isinstance(returned[0], str):
+                raise HubError(f"Studio could not export the animations: {reply}")
+            exported = json.loads(returned[0])
+            owner = group_id or owner_group(exported.get("creatorType"), exported.get("creatorId"))
+            ids: dict[str, dict[str, str]] = {}
+            published: list[dict[str, Any]] = []
+            try:
+                for item in exported.get("made", []):
+                    name, rig = str(item["name"]), str(item["rig"])
+                    encoded, _ = serialize_in_studio(ask, anim_publish.sequence_path(name, rig), session)
+                    result = publish_animation(encoded, f"{name} {rig}", owner)
+                    ids.setdefault(name, {})[rig] = result["asset_id"]
+                    published.append({"animation": name, "rig": rig, "id": result["asset_id"]})
+            finally:
+                if ids:
+                    file.write_text(anim_publish.set_ids(source, ids), encoding="utf-8", newline="\n")
+                ask("run", {"code": anim_publish.CLEANUP_CODE, "timeout": 30}, "edit", session, 40.0)
+            return {
+                "published": published,
+                "owner": f"group {owner}" if owner else "the key's account",
+                "next": "Rebuild the game (roblox_ts_build) so it plays them.",
+            }
+
+        try:
+            return _answer(go)
+        except (cloud.CloudError, anim_publish.AnimationsFileError) as exc:
             return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
 
     @tool("roblox_ts_create")

@@ -1,183 +1,166 @@
 import { Players, Workspace } from "@rbxts/services";
-import { AbilityId, findAbility } from "shared/abilities";
+import { AbilityId, findAbility, MAX_CAST_REWIND } from "shared/abilities";
+import { landingPoint } from "shared/aim";
 import { serverNet } from "shared/net";
+import { isStunned, onPlayerStunned, pushProps, resolveHit } from "./combat";
 import * as limits from "./limits";
 
-interface ImpactPush {
-	readonly delay: number;
-	readonly radius: number;
-	readonly speed: number;
-	readonly lift: number;
-}
-
-const IMPACT_PUSH: Record<AbilityId, ImpactPush> = {
-	thunder: { delay: 0.85, radius: 26, speed: 56, lift: 28 },
-	dragon: { delay: 1.75, radius: 32, speed: 68, lift: 34 },
-};
+/**
+ * Checks each cast, then runs its hits on the same clock as the effects. The cast starts when the caster
+ * pressed the key (clamped to MAX_CAST_REWIND ago), so the hit lands on the frame the caster saw.
+ */
 
 const MAX_COORD = 1e6;
-const RAY_UP_OFFSET = 24;
-const RAY_DOWN_DISTANCE = 220;
-const MAX_PUSHED_PARTS = 24;
-const MAX_PUSH_SPEED = 80;
+const MAX_TIME = 1e12;
+const MAX_CAST_ID = 2 ** 31;
 
-const cooldowns = new Map<Player, Map<AbilityId, number>>();
+interface ActiveCast {
+	readonly castId: number;
+	readonly threads: Array<thread>;
+	readonly endsAt: number;
+	cancelled: boolean;
+}
+
+const lastCast = new Map<Player, Map<AbilityId, number>>();
+const lockedUntil = new Map<Player, number>();
+/** Casts whose effects still run: a new cast may start once the caster is free, before the last one ends. */
+const active = new Map<Player, Array<ActiveCast>>();
 let started = false;
 
-function isFiniteNumber(value: number): boolean {
+function finiteTime(value: unknown): value is number {
+	return typeIs(value, "number") && value === value && math.abs(value) < MAX_TIME;
+}
+
+function finiteCoord(value: number): boolean {
 	return value === value && math.abs(value) < MAX_COORD;
 }
 
-function isFiniteVector(vec: Vector3): boolean {
-	return isFiniteNumber(vec.X) && isFiniteNumber(vec.Y) && isFiniteNumber(vec.Z);
+function finiteVector(vec: Vector3): boolean {
+	return finiteCoord(vec.X) && finiteCoord(vec.Y) && finiteCoord(vec.Z);
 }
 
-function getLivingRoot(player: Player): BasePart | undefined {
+function livingRoot(player: Player): BasePart | undefined {
 	const character = player.Character;
 	if (character === undefined || !character.IsDescendantOf(Workspace)) {
 		return undefined;
 	}
 	const humanoid = character.FindFirstChildOfClass("Humanoid");
-	if (humanoid === undefined || humanoid.Health <= 0 || humanoid.GetState() === Enum.HumanoidStateType.Dead) {
+	if (humanoid === undefined || humanoid.Health <= 0) {
 		return undefined;
 	}
 	const root = character.FindFirstChild("HumanoidRootPart");
-	if (root === undefined || !root.IsA("BasePart")) {
-		return undefined;
-	}
-	return root;
+	return root !== undefined && root.IsA("BasePart") ? root : undefined;
 }
 
-function collectCharacterModels(): Array<Instance> {
-	const excluded: Array<Instance> = [];
-	for (const player of Players.GetPlayers()) {
-		if (player.Character !== undefined) {
-			excluded.push(player.Character);
+/** Cuts the player's casts in progress: their remaining hits never land, and every client stops them. */
+function interrupt(player: Player): void {
+	const casts = active.get(player);
+	active.delete(player);
+	lockedUntil.delete(player);
+	if (casts === undefined) {
+		return;
+	}
+	const now = Workspace.GetServerTimeNow();
+	for (const cast of casts) {
+		cast.cancelled = true;
+		for (const thread of cast.threads) {
+			pcall(() => task.cancel(thread));
+		}
+		if (now < cast.endsAt) {
+			serverNet.sendAll("abilityCancelled", player, cast.castId, "interrupted");
 		}
 	}
-	return excluded;
 }
 
-function projectToGround(target: Vector3, fallbackY: number): Vector3 {
-	const params = new RaycastParams();
-	params.FilterType = Enum.RaycastFilterType.Exclude;
-	params.FilterDescendantsInstances = collectCharacterModels();
-
-	const rayStart = new Vector3(target.X, target.Y + RAY_UP_OFFSET, target.Z);
-	const hit = Workspace.Raycast(rayStart, new Vector3(0, -RAY_DOWN_DISTANCE, 0), params);
-	if (hit !== undefined) {
-		return hit.Position;
+function forget(player: Player, cast: ActiveCast): void {
+	const casts = active.get(player);
+	if (casts === undefined) {
+		return;
 	}
-	return new Vector3(target.X, fallbackY, target.Z);
-}
-
-function belongsToCharacter(part: BasePart): boolean {
-	const ancestor = part.FindFirstAncestorOfClass("Model");
-	if (ancestor === undefined) {
-		return false;
+	const index = casts.indexOf(cast);
+	if (index >= 0) {
+		casts.remove(index);
 	}
-	return ancestor.FindFirstChildOfClass("Humanoid") !== undefined;
-}
-
-function pushUnanchoredNear(hitPos: Vector3, spec: ImpactPush): void {
-	const overlap = new OverlapParams();
-	overlap.FilterType = Enum.RaycastFilterType.Exclude;
-	overlap.FilterDescendantsInstances = collectCharacterModels();
-
-	const nearby = Workspace.GetPartBoundsInRadius(hitPos, spec.radius, overlap);
-	const pushedRoots = new Set<BasePart>();
-	let pushedCount = 0;
-
-	for (const part of nearby) {
-		if (pushedCount >= MAX_PUSHED_PARTS) {
-			break;
-		}
-		if (part.Anchored || belongsToCharacter(part)) {
-			continue;
-		}
-		const assemblyRoot = part.AssemblyRootPart ?? part;
-		if (assemblyRoot.Anchored || pushedRoots.has(assemblyRoot)) {
-			continue;
-		}
-		pushedRoots.add(assemblyRoot);
-		pushedCount += 1;
-
-		const delta = assemblyRoot.Position.sub(hitPos);
-		const dist = delta.Magnitude;
-		const falloff = math.clamp(1 - dist / spec.radius, 0.25, 1);
-		const flat = new Vector3(delta.X, 0, delta.Z);
-		const horizDir = flat.Magnitude > 0.05 ? flat.Unit : new Vector3(1, 0, 0);
-
-		const impulse = horizDir.mul(spec.speed * falloff).add(new Vector3(0, spec.lift * falloff, 0));
-		const combined = assemblyRoot.AssemblyLinearVelocity.add(impulse);
-		assemblyRoot.AssemblyLinearVelocity =
-			combined.Magnitude > MAX_PUSH_SPEED ? combined.Unit.mul(MAX_PUSH_SPEED) : combined;
+	if (casts.size() === 0) {
+		active.delete(player);
 	}
 }
 
-function handleUseAbility(player: Player, rawId: unknown, rawAim: unknown): void {
+function reject(player: Player, castId: number): void {
+	serverNet.send(player, "abilityCancelled", player, castId, "refused");
+}
+
+function handleUseAbility(player: Player, rawId: unknown, rawAim: unknown, rawCastId: unknown, rawStart: unknown): void {
 	if (!limits.allow(player, "useAbility")) {
 		return;
 	}
-	if (!typeIs(rawId, "string") || !typeIs(rawAim, "Vector3")) {
+	if (!typeIs(rawCastId, "number") || rawCastId % 1 !== 0 || rawCastId < 1 || rawCastId > MAX_CAST_ID) {
 		return;
 	}
-	if (!isFiniteVector(rawAim)) {
-		return;
+	const castId = rawCastId;
+	if (!typeIs(rawId, "string") || !typeIs(rawAim, "Vector3") || !finiteVector(rawAim) || !finiteTime(rawStart)) {
+		return reject(player, castId);
 	}
-
 	const ability = findAbility(rawId);
-	if (ability === undefined) {
-		return;
+	const root = livingRoot(player);
+	const character = player.Character;
+	if (ability === undefined || root === undefined || character === undefined || isStunned(character)) {
+		return reject(player, castId);
 	}
 
-	const root = getLivingRoot(player);
-	if (root === undefined) {
-		return;
+	// The key press, in server time: no earlier than the caster's ping allows, never in the future.
+	const now = Workspace.GetServerTimeNow();
+	const startedAt = math.clamp(rawStart, now - MAX_CAST_REWIND, now);
+	const cooldowns = lastCast.get(player) ?? new Map<AbilityId, number>();
+	lastCast.set(player, cooldowns);
+	const previous = cooldowns.get(ability.id);
+	if (previous !== undefined && startedAt < previous + ability.cooldown - 0.05) {
+		return reject(player, castId);
 	}
-
-	const now = os.clock();
-	let playerCooldowns = cooldowns.get(player);
-	if (playerCooldowns === undefined) {
-		playerCooldowns = new Map<AbilityId, number>();
-		cooldowns.set(player, playerCooldowns);
+	if (startedAt < (lockedUntil.get(player) ?? 0) - 0.05) {
+		return reject(player, castId);
 	}
-	const readyAt = playerCooldowns.get(ability.id);
-	if (readyAt !== undefined && now < readyAt) {
-		return;
-	}
-	playerCooldowns.set(ability.id, now + ability.cooldown);
+	cooldowns.set(ability.id, startedAt);
+	lockedUntil.set(player, startedAt + ability.lock);
 
-	const origin = root.CFrame;
-	const originPos = origin.Position;
-
-	// Clamp horizontal aim to range, keeping elevation near the caster so ground raycast stays sane.
-	let clampedTarget = originPos;
-	if (ability.range > 0) {
-		const flatDelta = new Vector3(rawAim.X - originPos.X, 0, rawAim.Z - originPos.Z);
-		const dist = flatDelta.Magnitude;
-		if (dist > ability.range) {
-			const dir = flatDelta.Unit;
-			clampedTarget = new Vector3(
-				originPos.X + dir.X * ability.range,
-				math.clamp(rawAim.Y, originPos.Y - 40, originPos.Y + 40),
-				originPos.Z + dir.Z * ability.range,
-			);
-		} else {
-			clampedTarget = new Vector3(
-				rawAim.X,
-				math.clamp(rawAim.Y, originPos.Y - 40, originPos.Y + 40),
-				rawAim.Z,
-			);
+	const aim = landingPoint(root.Position, rawAim, ability.range);
+	let origin = root.CFrame;
+	if (ability.facesAim) {
+		const flat = new Vector3(aim.X, root.Position.Y, aim.Z);
+		if (flat.sub(root.Position).Magnitude > 0.5) {
+			origin = CFrame.lookAt(root.Position, flat);
 		}
 	}
 
-	const aim = projectToGround(clampedTarget, originPos.Y - 3);
-	serverNet.sendAll("abilityUsed", player, ability.id, origin, aim);
+	const cast: ActiveCast = { castId, threads: [], endsAt: startedAt + ability.duration, cancelled: false };
+	const casts = active.get(player) ?? [];
+	casts.push(cast);
+	active.set(player, casts);
+	serverNet.sendAll("abilityUsed", player, ability.id, origin, aim, startedAt, castId);
 
-	const pushSpec = IMPACT_PUSH[ability.id];
-	task.delay(pushSpec.delay, () => {
-		pushUnanchoredNear(aim, pushSpec);
+	for (const hit of ability.hits) {
+		const delay = math.max(0, startedAt + hit.at - Workspace.GetServerTimeNow());
+		cast.threads.push(
+			task.delay(delay, () => {
+				const casterRoot = livingRoot(player);
+				if (casterRoot === undefined || cast.cancelled) {
+					return;
+				}
+				const center = hit.center === "caster" ? landingPoint(casterRoot.Position, casterRoot.Position, 0) : aim;
+				resolveHit(player, ability.id, hit, center);
+				pushProps(center, hit);
+			}),
+		);
+	}
+	cast.threads.push(
+		task.delay(math.max(0, cast.endsAt - Workspace.GetServerTimeNow()), () => forget(player, cast)),
+	);
+}
+
+function watchDeaths(player: Player): void {
+	player.CharacterAdded.Connect((character) => {
+		character.WaitForChild("Humanoid", 10);
+		character.FindFirstChildOfClass("Humanoid")?.Died.Connect(() => interrupt(player));
 	});
 }
 
@@ -188,7 +171,14 @@ export function start(): void {
 	started = true;
 
 	serverNet.on("useAbility", handleUseAbility);
+	onPlayerStunned(interrupt);
+	Players.PlayerAdded.Connect(watchDeaths);
+	for (const player of Players.GetPlayers()) {
+		watchDeaths(player);
+	}
 	Players.PlayerRemoving.Connect((player) => {
-		cooldowns.delete(player);
+		interrupt(player);
+		lastCast.delete(player);
+		lockedUntil.delete(player);
 	});
 }

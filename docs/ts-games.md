@@ -11,6 +11,7 @@ and sent to the open place by the agent.
 | `roblox_ts_build` | Compile; errors come back with file and line. If it compiles, send it to Studio |
 | `roblox_sound_search` | Find sounds in Roblox's library that the game may use |
 | `roblox_animation_publish` | Publish an animation made in Studio as a Roblox Animation and get its id (Open Cloud key) |
+| `roblox_ts_publish_animations` | Publish all the game's attack animations for R6 and R15 and write their ids into `shared/animations.ts` |
 
 Agents edit the `.ts` / `.tsx` files with their own file tools. Node.js is needed on the PC.
 

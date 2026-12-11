@@ -38,3 +38,12 @@ export function findUpgrade(id: string): Upgrade | undefined {
 export function upgradeCost(upgrade: Upgrade, level: number): number {
 	return math.floor(upgrade.baseCost * upgrade.costGrowth ** level);
 }
+
+export const TRAINING = {
+	/** Dummies in front of the spawn to try attacks on alone. 0 = none. */
+	dummies: 3,
+	dummyHealth: 300,
+	/** Seconds before a dummy that died comes back, and before a pushed dummy walks home. */
+	respawnSeconds: 4,
+	homeSeconds: 2.5,
+};

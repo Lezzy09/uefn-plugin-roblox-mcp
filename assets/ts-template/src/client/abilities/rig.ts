@@ -1,3 +1,4 @@
+import { Players } from "@rbxts/services";
 import { groundBelow } from "../vfx";
 
 export interface CasterRig {
@@ -42,4 +43,9 @@ export function resolveGround(at: Vector3, fallbackY: number): Vector3 {
 		return hit;
 	}
 	return new Vector3(at.X, fallbackY, at.Z);
+}
+
+/** Where a whole-screen effect comes from, for its distance fade: none for the caster's own screen (always full). */
+export function screenSource(caster: Player, at: Vector3): Vector3 | undefined {
+	return caster === Players.LocalPlayer ? undefined : at;
 }

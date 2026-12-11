@@ -14,6 +14,23 @@ import { Palette } from "./types";
 
 const MAX_SHAKE_DISTANCE = 140;
 const MAX_SHAKE_INTENSITY = 7.5;
+/** Whole-screen effects (tint, FOV, speed lines) are full strength inside NEAR studs and gone past FAR. */
+const SCREEN_NEAR = 45;
+const SCREEN_FAR = 130;
+
+/**
+ * How strongly a whole-screen effect at `at` should show on this screen: 1 close to the camera, 0 far away,
+ * so a fight across the map does not flash everyone's screen. Without `at` it is the caster's own: 1.
+ */
+export function screenWeight(at?: Vector3): number {
+	const camera = Workspace.CurrentCamera;
+	if (at === undefined || camera === undefined) {
+		return 1;
+	}
+	const dist = camera.CFrame.Position.sub(at).Magnitude;
+	const linear = math.clamp(1 - (dist - SCREEN_NEAR) / (SCREEN_FAR - SCREEN_NEAR), 0, 1);
+	return linear * linear;
+}
 
 /** Strength 0..1. Stronger when the camera is close to `at`. */
 export function shake(strength: number, duration: number, at?: Vector3): void {
@@ -57,9 +74,11 @@ function stopFovPunch(): void {
 	}
 }
 
-/** Field of view jumps by `degrees` then springs back. */
-export function fovPunch(degrees: number, duration: number): void {
-	if (isReducedMotion() || degrees === 0 || duration <= 0) {
+/** Field of view jumps by `degrees` then springs back. Weaker the farther the camera is from `at`. */
+export function fovPunch(degrees: number, duration: number, at?: Vector3): void {
+	const weight = screenWeight(at);
+	degrees *= weight;
+	if (isReducedMotion() || weight < 0.05 || degrees === 0 || duration <= 0) {
 		return;
 	}
 	const camera = Workspace.CurrentCamera;
@@ -153,9 +172,10 @@ function resetScreenPostFx(): void {
 	}
 }
 
-/** Whole screen tint: flash white/orange, or darken before a big hit. */
-export function screenTint(kind: "flash" | "darken", duration: number, palette?: Palette): void {
-	if (isReducedMotion() || duration <= 0) {
+/** Whole screen tint: flash white/orange, or darken before a big hit. Weaker the farther from `at`. */
+export function screenTint(kind: "flash" | "darken", duration: number, palette?: Palette, at?: Vector3): void {
+	const weight = screenWeight(at);
+	if (isReducedMotion() || weight < 0.05 || duration <= 0) {
 		return;
 	}
 	if (tintStop !== undefined) {
@@ -195,7 +215,7 @@ export function screenTint(kind: "flash" | "darken", duration: number, palette?:
 		}
 		const t = math.clamp(elapsed / total, 0, 1);
 		if (kind === "flash") {
-			const amp = t < 0.12 ? t / 0.12 : (1 - (t - 0.12) / 0.88) ** 2;
+			const amp = (t < 0.12 ? t / 0.12 : (1 - (t - 0.12) / 0.88) ** 2) * weight;
 			cc.Brightness = 0.52 * amp;
 			cc.Contrast = 0.34 * amp;
 			cc.Saturation = 0.22 * amp;
@@ -209,6 +229,7 @@ export function screenTint(kind: "flash" | "darken", duration: number, palette?:
 				const u = (t - 0.72) / 0.28;
 				amp = 1 - u * u;
 			}
+			amp *= weight;
 			cc.Brightness = -0.16 * amp;
 			cc.Contrast = 0.28 * amp;
 			cc.Saturation = 0.14 * amp;
@@ -321,9 +342,9 @@ function layoutSpeedLines(alpha: number): void {
 	}
 }
 
-/** Anime speed lines from the screen edges for `duration` seconds. */
-export function speedLines(duration: number): void {
-	if (isReducedMotion() || duration <= 0) {
+/** Anime speed lines from the screen edges for `duration` seconds; only when the camera is close to `at`. */
+export function speedLines(duration: number, at?: Vector3): void {
+	if (isReducedMotion() || screenWeight(at) < 0.5 || duration <= 0) {
 		return;
 	}
 	const container = ensureSpeedGui();

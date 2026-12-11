@@ -11,14 +11,29 @@ export interface ServerEvents {
 	notice: (kind: NoticeKind, text: string) => void;
 	/** A coin this player picked up: where, and how much it gave. */
 	coinCollected: (position: Vector3, amount: number) => void;
-	/** Broadcast when any player uses an ability; every client draws the VFX. */
-	abilityUsed: (caster: Player, id: AbilityId, origin: CFrame, aim: Vector3) => void;
+	/**
+	 * A cast the server accepted. `startedAt` is in server time (Workspace.GetServerTimeNow()): every client
+	 * starts the attack that far in, so all players see the same frame. The caster ignores its own `castId`,
+	 * already playing since the key press.
+	 */
+	abilityUsed: (caster: Player, id: AbilityId, origin: CFrame, aim: Vector3, startedAt: number, castId: number) => void;
+	/**
+	 * Stop this cast: refused by the server (sent to the caster only) or interrupted because the caster was
+	 * hit or died (sent to everyone). Effects already shown fade out; nothing more is spawned.
+	 */
+	abilityCancelled: (caster: Player, castId: number, reason: "refused" | "interrupted") => void;
+	/**
+	 * Someone was hit. Every client shows the impact; the victim's own client pushes its character
+	 * (it owns its physics) and stuns it. `knock` is the velocity in studs/s.
+	 */
+	hit: (victim: Model, attacker: Player, id: AbilityId, knock: Vector3, stun: number, ragdoll: boolean, hitStop: number, damage: number) => void;
 }
 
 /** Client -> server, no answer. The server checks every argument: a cheater can send anything. */
 export interface ClientEvents {
 	saveSettings: (settings: Settings) => void;
-	useAbility: (id: string, aim: Vector3) => void;
+	/** `startedAt`: the caster's server time at the key press; the server clamps it to the last 0.3 s. */
+	useAbility: (id: string, aim: Vector3, castId: number, startedAt: number) => void;
 }
 
 /** Client asks, server answers. */
@@ -62,6 +77,8 @@ export const serverNet = {
 			"notice",
 			"coinCollected",
 			"abilityUsed",
+			"abilityCancelled",
+			"hit",
 			"saveSettings",
 			"useAbility",
 		];

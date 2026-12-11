@@ -32,6 +32,7 @@ Optional: Settings → Roblox → Open Cloud API key (publish, assets, DataStore
 | `roblox_ts_create` / `_build` | A game in TypeScript: create from our template, compile, send to Studio (needs Node.js) |
 | `roblox_sound_search` | Sounds from Roblox's library that a game may use |
 | `roblox_animation_publish` | Publish an animation from the open place and get its id (needs the Open Cloud key) |
+| `roblox_ts_publish_animations` | Publish every attack animation of a TypeScript game (R6 and R15) and write the ids into it |
 | `roblox_status` | Official MCP ready-state |
 | `roblox_list_tools` | Live Studio tools + schemas |
 | `roblox_call` | One Studio tool (`studio_id` injected when unique) |

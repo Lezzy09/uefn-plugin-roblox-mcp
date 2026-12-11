@@ -5,4 +5,5 @@
 
 export type { Clip, ClipHandle, ClipMarker, EaseName, JointName, JointPose, KeyFrame, Pose, RootPose } from "./types";
 export { play } from "./player";
+export type { AttackAnimation } from "./library";
 export { playAttackAnimation, preloadAttackAnimations } from "./library";
