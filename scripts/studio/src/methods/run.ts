@@ -1,5 +1,6 @@
 import { expectOptionalNumber, expectString, fail, getContext } from "../context";
 import { encodeValue } from "../values";
+import { runInGame } from "./inGame";
 import { compile } from "./loader";
 
 const ChangeHistoryService = game.GetService("ChangeHistoryService");
@@ -29,6 +30,10 @@ export function createRunHandler(pluginRef: Plugin) {
 		const timeout = rawTimeout !== undefined ? rawTimeout : DEFAULT_TIMEOUT;
 		if (timeout <= 0) {
 			fail(`Expected "timeout" to be greater than 0, got ${timeout}.`);
+		}
+
+		if (params["in_game"] === true) {
+			return runInGame(code, timeout);
 		}
 
 		const runner = compile(code);

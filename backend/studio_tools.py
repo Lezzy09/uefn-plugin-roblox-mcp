@@ -472,12 +472,17 @@ def register_tools(api: Any) -> None:
         return _answer(go)
 
     @tool("roblox_studio_run")
-    def roblox_studio_run(code: str, context: str = "edit", timeout: int = 30, session: str = "") -> str:
-        """Run Luau in Studio (compile TypeScript first). Returns its return values and prints. For what the other tools do not cover; one undo step in edit."""
+    def roblox_studio_run(
+        code: str, context: str = "edit", timeout: int = 30, in_game: bool = False, session: str = ""
+    ) -> str:
+        """Run Luau in Studio (compile TypeScript first). Returns its return values and prints. For what the other tools do not cover; one undo step in edit. in_game=true (playtest, client or server) runs it inside the game itself, as a LocalScript in the player or a Script: require() gives the game's own modules with their state, so it can start an attack or read the game's data. Without it, code runs in the plugin and required modules are separate copies."""
 
         def go() -> Any:
             wait = max(1, min(int(timeout), 300))
-            return ask("run", {"code": code, "timeout": wait}, context, session, wait + 10.0)
+            params: dict[str, Any] = {"code": code, "timeout": wait}
+            if in_game:
+                params["in_game"] = True
+            return ask("run", params, context, session, wait + 10.0)
 
         return _answer(go)
 
@@ -527,13 +532,16 @@ def register_tools(api: Any) -> None:
     @api.tool(name="roblox_studio_capture", intent=INTENT, listener=False)
     def roblox_studio_capture(
         frames: int = 1, seconds: float = 2.0, code: str = "", context: str = "client", columns: int = 4,
-        session: str = "",
+        in_game: bool = True, session: str = "",
     ) -> Any:
-        """See Studio's 3D view. frames=1: one picture. frames>1: that many pictures (24 at most) spread over seconds, as one sheet with the time of each: check an effect or an animation frame by frame. code runs first in context and must return at once; to act as the player, have it put a LocalScript in LocalPlayer.PlayerScripts (modules required from run itself are separate copies of the game's). In a multiplayer test pass the player's client session. Works while another window covers Studio. Windows only for now."""
+        """See Studio's 3D view. frames=1: one picture. frames>1: that many pictures (24 at most) spread over seconds, as one sheet with the time of each: check an effect or an animation frame by frame. code runs first in context, inside the game during a playtest (require gives the game's modules, as in run with in_game), and must return at once: put what lasts in task.spawn. In a multiplayer test pass the player's client session. Works while another window covers Studio. Windows only for now."""
 
         def go() -> Any:
             if code:
-                ran = ask("run", {"code": code, "timeout": 10}, context, session, 15.0)
+                params: dict[str, Any] = {"code": code, "timeout": 10}
+                if in_game and context != "edit":
+                    params["in_game"] = True
+                ran = ask("run", params, context, session, 15.0)
                 if isinstance(ran, dict) and ran.get("ok") is False:
                     raise HubError(f"code failed: {ran.get('error')}")
             view = ask("run", {"code": _VIEW_CODE, "timeout": 5}, context, session, 10.0)

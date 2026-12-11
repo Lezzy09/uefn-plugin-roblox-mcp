@@ -1,5 +1,5 @@
 <roblox version="4">
-<Item class="Script" referent="RBX22"><Properties><string name="Name">DuckyStudio</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="Script" referent="RBX23"><Properties><string name="Name">DuckyStudio</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.include.RuntimeLib)
 --/ &lt;reference types="@rbxts/types/plugin" /&gt;
 local _config = TS.import(script, script, "config")
@@ -465,7 +465,7 @@ return {
 	StudioLink = StudioLink,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX18"><Properties><string name="Name">methods</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX19"><Properties><string name="Name">methods</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local handleConsole = TS.import(script, script, "console").handleConsole
 local handleEdit = TS.import(script, script, "edit").handleEdit
@@ -950,7 +950,151 @@ return {
 	handleEdit = handleEdit,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX8"><Properties><string name="Name">inspect</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX8"><Properties><string name="Name">inGame</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.include.RuntimeLib)
+local _context = TS.import(script, script.Parent.Parent, "context")
+local fail = _context.fail
+local getContext = _context.getContext
+local encodeValue = TS.import(script, script.Parent.Parent, "values").encodeValue
+local compile = TS.import(script, script.Parent, "loader").compile
+local Players = game:GetService("Players")
+local ServerScriptService = game:GetService("ServerScriptService")
+--[[
+	*
+	 * Run code inside the playing game instead of the plugin: a LocalScript in the player (client) or a Script
+	 * (server). Its require() returns the game's own modules, with their state, so it can start an attack or read
+	 * what the game holds. Its print, warn, error and returned values come back through a BindableEvent.
+	 
+]]
+local HEAD = 'local __bridge = script:WaitForChild("DuckyBridge") ' .. "local __realPrint, __realWarn = print, warn " .. 'local function print(...) __bridge:Fire("print", ...) __realPrint(...) end ' .. 'local function warn(...) __bridge:Fire("warn", ...) __realWarn(...) end ' .. "local __result = table.pack(xpcall(function() "
+local TAIL = "\nend, function(e) return debug.traceback(tostring(e), 2) end)) " .. '__bridge:Fire("done", __result.n, table.unpack(__result, 1, __result.n))'
+local function joined(args, from)
+	local parts = {}
+	do
+		local i = from
+		local _shouldIncrement = false
+		while true do
+			if _shouldIncrement then
+				i += 1
+			else
+				_shouldIncrement = true
+			end
+			if not (i &lt; #args) then
+				break
+			end
+			local _arg0 = tostring(args[i + 1])
+			table.insert(parts, _arg0)
+		end
+	end
+	return table.concat(parts, " ")
+end
+local function runInGame(code, timeout)
+	local context = getContext()
+	if context == "edit" then
+		fail("in_game runs inside a playtest: start one, then use context client or server.")
+	end
+	-- Syntax errors are reported here, with the agent's line numbers, not lost in the game's log.
+	compile(code)
+	local holder
+	local gameScript
+	if context == "client" then
+		local player = Players.LocalPlayer
+		local _scripts = player
+		if _scripts ~= nil then
+			_scripts = _scripts:FindFirstChildOfClass("PlayerScripts")
+		end
+		local scripts = _scripts
+		if scripts == nil then
+			fail("The player has no PlayerScripts yet; try again in a moment.")
+		end
+		holder = scripts
+		gameScript = Instance.new("LocalScript")
+	else
+		holder = ServerScriptService
+		gameScript = Instance.new("Script")
+	end
+	gameScript.Name = "DuckyInGameRun"
+	gameScript.Source = HEAD .. code .. TAIL
+	local bridge = Instance.new("BindableEvent")
+	bridge.Name = "DuckyBridge"
+	bridge.Parent = gameScript
+	local output = {}
+	local startClock = os.clock()
+	local caller = coroutine.running()
+	local finished = false
+	local result
+	local listening = bridge.Event:Connect(function(kind, ...)
+		local args = { ... }
+		if kind == "print" or kind == "warn" then
+			local _arg0 = {
+				level = if kind == "print" then "output" else "warning",
+				text = joined(args, 0),
+			}
+			table.insert(output, _arg0)
+			return nil
+		end
+		if kind == "done" and not finished then
+			finished = true
+			result = args
+			if coroutine.status(caller) == "suspended" then
+				task.spawn(caller)
+			end
+		end
+	end)
+	local timer = task.delay(timeout, function()
+		if not finished then
+			finished = true
+			if coroutine.status(caller) == "suspended" then
+				task.spawn(caller)
+			end
+		end
+	end)
+	gameScript.Parent = holder
+	if not finished then
+		coroutine.yield()
+	end
+	pcall(function()
+		return task.cancel(timer)
+	end)
+	listening:Disconnect()
+	-- The script stays until the playtest ends: destroying it would stop what it started (task.spawn, connections).
+	if result == nil then
+		fail(`Execution timed out after {timeout}s (what it started keeps running in the game).`)
+	end
+	-- result = [n, ok, values...]
+	local count = result[1]
+	if result[2] ~= true then
+		fail(tostring(result[3]))
+	end
+	local returned = {}
+	do
+		local i = 2
+		local _shouldIncrement = false
+		while true do
+			if _shouldIncrement then
+				i += 1
+			else
+				_shouldIncrement = true
+			end
+			if not (i &lt;= count) then
+				break
+			end
+			local _arg0 = encodeValue(result[i + 1])
+			table.insert(returned, _arg0)
+		end
+	end
+	return {
+		returned = returned,
+		output = output,
+		seconds = os.clock() - startClock,
+		in_game = true,
+	}
+end
+return {
+	runInGame = runInGame,
+}
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="RBX9"><Properties><string name="Name">inspect</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local expectStringArray = TS.import(script, script.Parent.Parent, "context").expectStringArray
 local _paths = TS.import(script, script.Parent.Parent, "paths")
@@ -1015,7 +1159,7 @@ return {
 	handleInspect = handleInspect,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX9"><Properties><string name="Name">loader</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX10"><Properties><string name="Name">loader</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local fail = TS.import(script, script.Parent.Parent, "context").fail
 local LogService = game:GetService("LogService")
@@ -1076,7 +1220,7 @@ return {
 	compile = compile,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX10"><Properties><string name="Name">ping</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX11"><Properties><string name="Name">ping</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local getPlaceInfo = TS.import(script, script.Parent.Parent, "context").getPlaceInfo
 local function handlePing(_params)
@@ -1086,7 +1230,7 @@ return {
 	handlePing = handlePing,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX11"><Properties><string name="Name">play</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX12"><Properties><string name="Name">play</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectOptionalInteger = _context.expectOptionalInteger
@@ -1142,7 +1286,7 @@ return {
 	handlePlayStop = handlePlayStop,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX12"><Properties><string name="Name">run</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX13"><Properties><string name="Name">run</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectOptionalNumber = _context.expectOptionalNumber
@@ -1150,6 +1294,7 @@ local expectString = _context.expectString
 local fail = _context.fail
 local getContext = _context.getContext
 local encodeValue = TS.import(script, script.Parent.Parent, "values").encodeValue
+local runInGame = TS.import(script, script.Parent, "inGame").runInGame
 local compile = TS.import(script, script.Parent, "loader").compile
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local DEFAULT_TIMEOUT = 30
@@ -1183,6 +1328,9 @@ local function createRunHandler(pluginRef)
 		local timeout = if rawTimeout ~= nil then rawTimeout else DEFAULT_TIMEOUT
 		if timeout &lt;= 0 then
 			fail(`Expected "timeout" to be greater than 0, got {timeout}.`)
+		end
+		if params.in_game == true then
+			return runInGame(code, timeout)
 		end
 		local runner = compile(code)
 		local output = {}
@@ -1309,7 +1457,7 @@ return {
 	createRunHandler = createRunHandler,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX13"><Properties><string name="Name">scripts</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX14"><Properties><string name="Name">scripts</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectOptionalString = _context.expectOptionalString
@@ -1415,7 +1563,7 @@ return {
 	handleScriptWrite = handleScriptWrite,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX14"><Properties><string name="Name">selection</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX15"><Properties><string name="Name">selection</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local fail = _context.fail
@@ -1462,7 +1610,7 @@ return {
 	handleSelection = handleSelection,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX15"><Properties><string name="Name">sounds</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX16"><Properties><string name="Name">sounds</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectOptionalInteger = _context.expectOptionalInteger
@@ -1608,7 +1756,7 @@ return {
 	handleSounds = handleSounds,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX16"><Properties><string name="Name">sync</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX17"><Properties><string name="Name">sync</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectString = _context.expectString
@@ -1760,7 +1908,7 @@ return {
 	handleSync = handleSync,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX17"><Properties><string name="Name">tree</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX18"><Properties><string name="Name">tree</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent.Parent, "context")
 local expectOptionalInteger = _context.expectOptionalInteger
@@ -1896,7 +2044,7 @@ return {
 }
 </ProtectedString></Properties></Item>
 </Item>
-<Item class="ModuleScript" referent="RBX19"><Properties><string name="Name">paths</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX20"><Properties><string name="Name">paths</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent, "context")
 local fail = _context.fail
@@ -2226,7 +2374,7 @@ return {
 	ROOT_SERVICES = ROOT_SERVICES,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX20"><Properties><string name="Name">properties</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX21"><Properties><string name="Name">properties</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local isRecord = TS.import(script, script.Parent, "context").isRecord
 local SKIP_DEFAULT_PROPERTIES = {
@@ -2339,7 +2487,7 @@ return {
 	writeProperty = writeProperty,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="RBX21"><Properties><string name="Name">values</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
+<Item class="ModuleScript" referent="RBX22"><Properties><string name="Name">values</string><ProtectedString name="Source">-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.include.RuntimeLib)
 local _context = TS.import(script, script.Parent, "context")
 local fail = _context.fail

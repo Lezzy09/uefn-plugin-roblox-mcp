@@ -4,7 +4,7 @@ description: "Control Roblox Studio through the ROBLOX MCP plugin: roblox_studio
 license: MIT
 metadata:
   label: ROBLOX MCP
-  version: 12
+  version: 13
   author: UEFN-Ducky
   copyright: Copyright 2026 Mindful Path Company, LLC
   allow_redistribute: true

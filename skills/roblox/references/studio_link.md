@@ -64,18 +64,23 @@ sides. Changes made there disappear at `roblox_studio_playtest("stop")`. Always 
 
 `roblox_studio_capture()` returns a picture of Studio's 3D view (edit or playtest), even when another window
 covers Studio. `frames=8, seconds=2` returns one sheet of 8 timed pictures: the way to check an effect, an
-animation or a UI transition. `code` starts the action first and must return at once; to act as the player,
-have it put a LocalScript in `LocalPlayer.PlayerScripts` (a module required from `run` is a separate copy of
-the game's, without its state):
+animation or a UI transition. `code` starts the action first, inside the game, and must return at once (put what
+lasts in `task.spawn`):
 
 ```lua
-local s = Instance.new("LocalScript")
-s.Source = [[require(game.Players.LocalPlayer.PlayerScripts.TS.abilities.actions).triggerAbility("thunder")]]
-s.Parent = game.Players.LocalPlayer.PlayerScripts
+require(game.Players.LocalPlayer.PlayerScripts.TS.abilities.actions).triggerAbility("thunder")
 return true
 ```
 
-Place the camera from that script too (`CameraType = Scriptable`). Look at every sheet: a look you have not
+## Acting inside the game
+
+`roblox_studio_run(code, context="client", in_game=true)` runs the code inside the playing game: a LocalScript in
+the player (or a Script with `context="server"`). `require` then gives the game's own modules, with their state:
+start an attack, read the store, call what the game calls. Prints, errors and returned values come back as usual.
+Without `in_game`, code runs in the plugin and a required module is a separate copy that knows nothing of the game
+(an attack started there does nothing). What it starts keeps running until the playtest stops.
+
+Place the camera from that code too (`CameraType = Scriptable`); attacks aim where the camera looks, so point it at the target. Look at every sheet: a look you have not
 seen is not done. Windows only for now; elsewhere use the official MCP's `screen_capture`.
 Keyboard and mouse input are still the official MCP's (`roblox_call`).
 
@@ -85,5 +90,6 @@ Keyboard and mouse input are still the official MCP's (`roblox_call`).
 Studio window per player, each its own client. The answer lists `players: [{player, session}]`; pass a player's
 `session` to `run`, `console` and `capture` to act and look as that player (without it, a call with
 `context="client"` is refused: there are several). Use it for everything two players must see the same way:
-one attacks (a LocalScript in its PlayerScripts), the other logs what it receives and its health, both capture.
+one attacks (`run` with `in_game=true` and its session), the other logs what it receives and its health, both
+capture.
 `roblox_studio_playtest("stop")` closes every window of the test.
