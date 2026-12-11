@@ -263,3 +263,11 @@ def test_animation_publish_reports_cloud_errors(monkeypatch, tmp_path) -> None:
     st.register_tools(api)
     out = json.loads(api.tools["roblox_animation_publish"]("ReplicatedStorage.Thunder", "Thunder"))
     assert out["ok"] is False and "key" in out["error"]
+
+
+def test_run_in_game_is_asked_only_when_wanted(kit) -> None:
+    hub, run = kit
+    run("run", "return 1", context="client", in_game=True)
+    run("run", "return 1", context="client")
+    assert hub.calls[0][1] == {"code": "return 1", "timeout": 30, "in_game": True}
+    assert hub.calls[1][1] == {"code": "return 1", "timeout": 30}
