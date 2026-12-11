@@ -33,6 +33,7 @@ Optional: Settings → Roblox → Open Cloud API key (publish, assets, DataStore
 | `roblox_sound_search` | Sounds from Roblox's library that a game may use |
 | `roblox_animation_publish` | Publish an animation from the open place and get its id (needs the Open Cloud key) |
 | `roblox_ts_publish_animations` | Publish every attack animation of a TypeScript game (R6 and R15) and write the ids into it |
+| `roblox_ts_publish_textures` | Publish a TypeScript game's effect textures as images and write the ids into it (works in every published game) |
 | `roblox_status` | Official MCP ready-state |
 | `roblox_list_tools` | Live Studio tools + schemas |
 | `roblox_call` | One Studio tool (`studio_id` injected when unique) |

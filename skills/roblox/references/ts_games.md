@@ -71,6 +71,11 @@ server sends `abilityUsed`.
 - Drawn textures: `sprite(name, at)` (faces the camera, plays a flipbook), `groundSprite`, `strip(name, from, to)`.
   Names come from `vfx/textures.ts`: images baked into the code, no upload. They show on ImageLabel and Decal only,
   never on ParticleEmitter, Beam or Trail (those keep `rbxasset://` textures).
+  Baked images use EditableImage: a published game shows them only with "Allow Mesh / Image APIs" on (Experience
+  Settings > Security, needs an ID-verified 13+ owner). Better: `roblox_ts_publish_textures(project)` publishes
+  the same pictures (`textures/*.png`) as images on the user's account and writes their ids in
+  `vfx/textureIds.ts`; then they work everywhere and use no decoding memory. A refused id falls back by itself.
+- Ground marks: `scorch("bolt" | "fire", at, radius)` after a big impact, with `crater` and `debris`.
 - Character animation, best quality: a published Animation played by the Animator (it replicates, blends
   and can be edited in Studio's Animation Editor). Write the motion as a `Clip` in `client/abilities/poses.ts`
   (`{ at, pose, ease }` keys, `pitch`/`yaw`/`roll` in degrees per joint, `root.pos` to lift the body, `r6` to

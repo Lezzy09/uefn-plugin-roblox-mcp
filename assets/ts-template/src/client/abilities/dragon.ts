@@ -23,6 +23,7 @@ import {
 	strip,
 	StripHandle,
 	timeline,
+	scorch,
 } from "../vfx";
 import { DRAGON_CLIP } from "./poses";
 import { getCasterRig, isLivePart, resolveGround, screenSource } from "./rig";
@@ -510,6 +511,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3, startAt = 0):
 
 				debris(impactPos.add(new Vector3(0, 1, 0)), 14, { force: 64 });
 				crater(impactPos, 18, { stay: 6.0 });
+				scorch("fire", impactPos, 17, { stay: 8 });
 
 				burst("flash", impactPos.add(new Vector3(0, 3.5, 0)), {
 					count: 8,

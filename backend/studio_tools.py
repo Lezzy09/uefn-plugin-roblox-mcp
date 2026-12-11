@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import anim_publish, cloud, studio_history, studio_install, ts_games
+from . import anim_publish, cloud, studio_history, studio_install, texture_publish, ts_games
 from .constants import INTENT
 from .studio_hub import HubError, StudioHub
 
@@ -481,6 +481,39 @@ def register_tools(api: Any) -> None:
         try:
             return _answer(go)
         except (cloud.CloudError, anim_publish.AnimationsFileError) as exc:
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+    @tool("roblox_ts_publish_textures")
+    def roblox_ts_publish_textures(project: str, group_id: str = "", again: bool = False) -> str:
+        """Publish the effect textures of a TypeScript game (its textures/ PNGs) as Roblox images and write their ids into src/client/vfx/textureIds.ts, so they work in every published game. Skips the ones already published unless again=true. Needs the Open Cloud key with asset read+write. Rebuild after."""
+
+        def go() -> Any:
+            root = Path(project)
+            file = root / texture_publish.IDS_FILE
+            if not file.is_file():
+                raise HubError(f"{file} not found: is {project} a game made with roblox_ts_create?")
+            source = file.read_text(encoding="utf-8")
+            todo = texture_publish.pending(root, source, again)
+            ids: dict[str, str] = {}
+            try:
+                for name, png in todo:
+                    op = cloud.upload_asset(str(png), display_name=f"VFX {name}", asset_type="Image", group_id=group_id)
+                    asset_id = str(cloud.wait_operation(op).get("assetId", ""))
+                    if not asset_id:
+                        raise cloud.CloudError(f"Roblox returned no id for {name}")
+                    ids[name] = asset_id
+            finally:
+                if ids:
+                    file.write_text(texture_publish.set_ids(source, ids), encoding="utf-8", newline="\n")
+            return {
+                "published": ids,
+                "skipped": [n for n in texture_publish.texture_names(source) if n not in ids],
+                "next": "Rebuild the game (roblox_ts_build). Roblox reviews new images first: until then the game uses its own copy.",
+            }
+
+        try:
+            return _answer(go)
+        except (cloud.CloudError, texture_publish.TexturesFileError) as exc:
             return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
 
     @tool("roblox_ts_create")

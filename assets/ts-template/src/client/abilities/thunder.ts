@@ -20,6 +20,7 @@ import {
 	sprite,
 	strip,
 	timeline,
+	scorch,
 } from "../vfx";
 import { THUNDER_CLIP } from "./poses";
 import { getCasterRig, isLivePart, resolveGround, screenSource } from "./rig";
@@ -263,6 +264,7 @@ export function play(caster: Player, origin: CFrame, aim: Vector3, startAt = 0):
 
 				debris(hitPos.add(new Vector3(0, 1, 0)), 14, { force: 58 });
 				crater(hitPos, 15, { stay: 5.5 });
+				scorch("bolt", hitPos, 13, { stay: 7 });
 			},
 		],
 

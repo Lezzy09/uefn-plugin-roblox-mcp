@@ -27,4 +27,6 @@ export { dome, fireRing, groundSpikes, orb, shockwave } from "./shapes";
 export { crater, debris, groundBelow } from "./ground";
 export { fovPunch, lightPulse, screenTint, shake, speedLines } from "./screen";
 export { groundSprite, sprite, strip } from "./sprites";
+export { scorch } from "./scorch";
+export type { ScorchKind } from "./scorch";
 export { preloadTextures, sheet } from "./textures";

@@ -12,6 +12,7 @@ and sent to the open place by the agent.
 | `roblox_sound_search` | Find sounds in Roblox's library that the game may use |
 | `roblox_animation_publish` | Publish an animation made in Studio as a Roblox Animation and get its id (Open Cloud key) |
 | `roblox_ts_publish_animations` | Publish all the game's attack animations for R6 and R15 and write their ids into `shared/animations.ts` |
+| `roblox_ts_publish_textures` | Publish the game's effect textures (`textures/*.png`) as images and write their ids into `src/client/vfx/textureIds.ts` |
 
 Agents edit the `.ts` / `.tsx` files with their own file tools. Node.js is needed on the PC.
 
