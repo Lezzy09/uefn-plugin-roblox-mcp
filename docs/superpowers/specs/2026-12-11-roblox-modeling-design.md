@@ -1,6 +1,6 @@
 # Modeling assets for Roblox with Blender — design
 
-Date: 2026-12-11. Status: waiting for approval.
+Date: 2026-12-11. Status: approved 2026-12-11 (plan: `docs/superpowers/plans/2026-12-11-roblox-modeling.md`). Open: does the agent publish by itself when an asset is done? Until answered, it asks first.
 
 ## Intent
 
