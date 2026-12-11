@@ -59,4 +59,22 @@ measurements. `return` what you need to know.
 `roblox_studio_playtest("start")` waits until the game runs. Then pass `context="server"` or
 `context="client"` to tree, inspect, run and console: read `console` with `level="error"` on both
 sides. Changes made there disappear at `roblox_studio_playtest("stop")`. Always stop what you started.
-Keyboard, mouse and screenshots are still the official MCP's (`roblox_call`).
+
+## Seeing the game
+
+`roblox_studio_capture()` returns a picture of Studio's 3D view (edit or playtest), even when another window
+covers Studio. `frames=8, seconds=2` returns one sheet of 8 timed pictures: the way to check an effect, an
+animation or a UI transition. `code` starts the action first and must return at once; to act as the player,
+have it put a LocalScript in `LocalPlayer.PlayerScripts` (a module required from `run` is a separate copy of
+the game's, without its state):
+
+```lua
+local s = Instance.new("LocalScript")
+s.Source = [[require(game.Players.LocalPlayer.PlayerScripts.TS.abilities.actions).triggerAbility("thunder")]]
+s.Parent = game.Players.LocalPlayer.PlayerScripts
+return true
+```
+
+Place the camera from that script too (`CameraType = Scriptable`). Look at every sheet: a look you have not
+seen is not done. Windows only for now; elsewhere use the official MCP's `screen_capture`.
+Keyboard and mouse input are still the official MCP's (`roblox_call`).

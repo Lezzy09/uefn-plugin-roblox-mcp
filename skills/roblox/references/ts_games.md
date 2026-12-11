@@ -97,7 +97,8 @@ server sends `abilityUsed`.
 - Budget: `BUDGET` caps parts, emitters and beams. Over it, the oldest effect that frees the missing kind stops.
 - Detail: counts go through `motionCount(count, at)`: fewer pieces far from the camera, on phones and on low
   graphics, none past 650 studs. A new effect passes its position too.
-- Check in Studio on a dark scene, frame by frame. A look you have not seen is not done.
+- Check in Studio on a dark scene, frame by frame: `roblox_studio_capture(frames=12, seconds=3, code=...)` during a
+  playtest (see studio_link, Seeing the game). A look you have not seen is not done.
 
 ## Rules
 

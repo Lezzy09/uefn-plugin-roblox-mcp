@@ -1,10 +1,10 @@
 ---
 name: roblox
-description: "Control Roblox Studio through the ROBLOX MCP plugin: roblox_studio_* tools (tree, inspect, batched edit, scripts, run, console, playtest) first; roblox_ts_* makes and builds games in TypeScript (UI kit, sounds, saving); roblox_list_tools and roblox_call reach Roblox's official MCP for player input, screenshots and generated assets; Open Cloud tools (publish, assets, DataStores) need an API key. Use for Roblox, Luau, roblox-ts, Studio or Open Cloud work."
+description: "Control Roblox Studio through the ROBLOX MCP plugin: roblox_studio_* tools (tree, inspect, batched edit, scripts, run, console, playtest, capture) first; roblox_ts_* makes and builds games in TypeScript (UI kit, sounds, saving); roblox_list_tools and roblox_call reach Roblox's official MCP for player input, screenshots and generated assets; Open Cloud tools (publish, assets, DataStores) need an API key. Use for Roblox, Luau, roblox-ts, Studio or Open Cloud work."
 license: MIT
 metadata:
   label: ROBLOX MCP
-  version: 8
+  version: 9
   author: UEFN-Ducky
   copyright: Copyright 2026 Mindful Path Company, LLC
   allow_redistribute: true

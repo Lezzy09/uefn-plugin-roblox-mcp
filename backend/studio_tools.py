@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import anim_publish, cloud, studio_history, studio_install, texture_publish, ts_games
+from . import anim_publish, cloud, studio_capture, studio_history, studio_install, texture_publish, ts_games
 from .constants import INTENT
 from .studio_hub import HubError, StudioHub
 
@@ -266,6 +266,29 @@ def publish_animation(encoded: str, name: str, group_id: str = "") -> dict[str, 
     return {"asset_id": asset_id, "content": f"rbxassetid://{asset_id}", "bytes": len(data)}
 
 
+_VIEW_CODE = """
+local camera = workspace.CurrentCamera
+local size = camera and camera.ViewportSize or Vector2.zero
+return size.X, size.Y, game.Name
+"""
+
+
+def save_picture(image: Any, prefix: str) -> dict[str, Any]:
+    """PNG in the chat's attachments (Ducky's own folder for agent pictures)."""
+    import io
+
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    try:
+        from backend.plugin_api import save_capture_for_agents
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.ui_web.tool_captures import save_capture_for_agents
+    saved = save_capture_for_agents(out.getvalue(), prefix=prefix)
+    if not saved.get("ok"):
+        raise HubError(str(saved.get("error") or "The picture was not saved: no active chat."))
+    return saved
+
+
 def register_tools(api: Any) -> None:
     def tool(name: str) -> Any:
         return api.tool(name=name, intent=INTENT, listener=False)
@@ -442,6 +465,43 @@ def register_tools(api: Any) -> None:
             return _answer(go)
         except cloud.CloudError as exc:
             return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+    @api.tool(name="roblox_studio_capture", intent=INTENT, listener=False)
+    def roblox_studio_capture(
+        frames: int = 1, seconds: float = 2.0, code: str = "", context: str = "client", columns: int = 4,
+        session: str = "",
+    ) -> Any:
+        """See Studio's 3D view. frames=1: one picture. frames>1: that many pictures (24 at most) spread over seconds, as one sheet with the time of each: check an effect or an animation frame by frame. code runs first in context and must return at once; to act as the player, have it put a LocalScript in LocalPlayer.PlayerScripts (modules required from run itself are separate copies of the game's). Works while another window covers Studio. Windows only for now."""
+
+        def go() -> Any:
+            if code:
+                ran = ask("run", {"code": code, "timeout": 10}, context, session, 15.0)
+                if isinstance(ran, dict) and ran.get("ok") is False:
+                    raise HubError(f"code failed: {ran.get('error')}")
+            view = ask("run", {"code": _VIEW_CODE, "timeout": 5}, context, session, 10.0)
+            returned = view.get("returned") if isinstance(view, dict) else None
+            viewport = (float(returned[0]), float(returned[1])) if isinstance(returned, list) and len(returned) >= 3 else None
+            place = str(returned[2]) if viewport else ""
+            hwnd = studio_capture.pick_window(place, viewport)
+            count = max(1, min(int(frames), 24))
+            if count == 1:
+                picture = studio_capture.grab(hwnd, viewport)
+            else:
+                span = max(0.1, min(float(seconds), 20.0))
+                picture = studio_capture.contact_sheet(studio_capture.sequence(hwnd, viewport, count, span), columns)
+            saved = save_picture(picture, "roblox_studio")
+            return {"path": saved.get("path"), "width": picture.width, "height": picture.height, "frames": count}
+
+        try:
+            text = _answer(go)
+        except studio_capture.CaptureError as exc:
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+        path = str(json.loads(text).get("path") or "")
+        if path and Path(path).is_file():
+            from mcp.server.fastmcp import Image
+
+            return [text, Image(path=path)]
+        return text
 
     @tool("roblox_ts_publish_animations")
     def roblox_ts_publish_animations(project: str, group_id: str = "", session: str = "") -> str:
